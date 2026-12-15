@@ -23,9 +23,6 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        env:
-         SKIP_JDK_VERSION_CHECK: true
-
         uses: android-actions/setup-android@v3
 
       - name: Prepare Gradle wrapper, env, and debug keystore
