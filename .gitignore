@@ -1,0 +1,55 @@
+# Gradle & Kotlin
+.gradle/
+.kotlin/
+build/
+/build/
+app/build/
+*.iml
+
+# Android Studio / IntelliJ IDEA
+/.idea/caches/
+/.idea/libraries/
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+/.idea/.name
+/.idea/compiler.xml
+/.idea/jarRepositories.xml
+/.idea/gradle.xml
+/.idea/deploymentTargetSelector.xml
+
+# Local SDK & Environment Secrets
+local.properties
+/local.properties
+.env
+.env.*
+!.env.example
+
+# Keystores & Signing Credentials
+debug.keystore
+my-upload-key.jks
+*.jks
+*.keystore
+
+# Android Build Outputs & Native Captures
+/captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.ap_
+*.aab
+
+# Firebase Emulator & Logs
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+*-debug.log
+
+# OS & Workspace Temporary Files
+.DS_Store
+Thumbs.db
+.android-preview/
+.build-outputs/
+.aistudio/
+dev/

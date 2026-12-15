@@ -1,0 +1,909 @@
+package com.example.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.R
+import com.example.data.ContentCatalog
+import com.example.data.PersistedUserState
+import com.example.data.PreferencesRepository
+import com.example.data.SubmissionInput
+import com.example.data.SubmissionRepository
+import com.example.data.SyncStatusRecord
+import com.example.data.UserSubmission
+import com.example.data.toMediaContentItem
+import com.example.media.MediaEnhancementSettings
+import com.example.media.MediaEnhancer
+import com.example.media.MediaSourceMetadata
+import com.example.media.StudioMediaKind
+import com.example.media.VideoUpscaleTarget
+import com.example.model.ContentType
+import com.example.model.GlobalLanguage
+import com.example.model.MediaContentItem
+import com.example.model.ShareRecord
+import com.example.model.SocialPlatform
+import com.example.model.TopicCategory
+import com.example.model.VideoPlaybackQuality
+import com.example.sharing.ShareLaunchOutcome
+import com.example.sharing.SocialShareManager
+import com.example.sync.BackgroundSyncScheduler
+import com.example.sync.DataRefreshWorker
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class StudioDraftState(
+    val title: String = "",
+    val body: String = "",
+    val hashtags: String = "#مدار #تفاهم_عالمي #GlobalUnderstanding #ShareCulture",
+    val selectedTemplateRes: Int = R.drawable.img_hero_global,
+    val pickedImageUri: Uri? = null,
+    val pickedVideoUri: Uri? = null,
+    val selectedPlatform: SocialPlatform = SocialPlatform.INSTAGRAM,
+    val includeBilingualTag: Boolean = true,
+    val enhancement: MediaEnhancementSettings = MediaEnhancementSettings(),
+    val sourceBitmap: Bitmap? = null,
+    val enhancedBitmap: Bitmap? = null,
+    val mediaMetadata: MediaSourceMetadata? = null,
+    val isProcessingMedia: Boolean = false
+)
+
+data class BackgroundSyncUiState(
+    val isSyncing: Boolean = false,
+    val autoRefreshEnabled: Boolean = true,
+    val lastSyncEpochMillis: Long = 0L,
+    val lastSyncStatus: String = "IDLE",
+    val lastSyncSource: String = "periodic_worker",
+    val syncedSubmissionsCount: Int = 0,
+    val remoteSyncRecord: SyncStatusRecord? = null,
+    val streamError: String? = null
+)
+
+data class MadarUiState(
+    val currentUserId: String = "",
+    val defaultAuthorName: String = "",
+    val allItems: List<MediaContentItem> = ContentCatalog.items,
+    val userSubmissionCount: Int = 0,
+    val selectedType: ContentType = ContentType.ALL,
+    val selectedCategory: TopicCategory = TopicCategory.ALL,
+    val searchQuery: String = "",
+    val persisted: PersistedUserState = PersistedUserState(),
+    val syncState: BackgroundSyncUiState = BackgroundSyncUiState(),
+    val isPullRefreshing: Boolean = false,
+    val isSubmitSheetOpen: Boolean = false,
+    val isSubmittingContent: Boolean = false,
+    val submitErrorMessage: String? = null,
+    val shareTargetItem: MediaContentItem? = null,
+    val shareHistory: List<ShareRecord> = emptyList(),
+    val studioDraft: StudioDraftState = StudioDraftState(),
+    val snackbarMessage: String? = null
+) {
+    val language: GlobalLanguage get() = persisted.language
+    val isArabic: Boolean get() = language == GlobalLanguage.ARABIC
+
+    val filteredItems: List<MediaContentItem>
+        get() = allItems.filter { item ->
+            val matchesType = selectedType == ContentType.ALL || item.type == selectedType
+            val matchesCat = selectedCategory == TopicCategory.ALL || item.category == selectedCategory
+            val q = searchQuery.trim().lowercase()
+            val matchesQuery = q.isEmpty() ||
+                GlobalLanguage.entries.any { lang ->
+                    item.title.get(lang).lowercase().contains(q) ||
+                        item.summary.get(lang).lowercase().contains(q)
+                } ||
+                item.hashtags.any { it.lowercase().contains(q) } ||
+                item.author.get(language).lowercase().contains(q)
+            matchesType && matchesCat && matchesQuery
+        }
+
+    val savedItems: List<MediaContentItem>
+        get() = allItems.filter { it.id in persisted.savedIds }
+}
+
+private sealed interface StreamSnapshot<out T> {
+    data class Data<T>(val value: T) : StreamSnapshot<T>
+    data class Error(val message: String) : StreamSnapshot<Nothing>
+}
+
+class MadarViewModel(
+    private val app: Application,
+    private val currentUserId: String,
+    private val defaultAuthorName: String,
+    private val prefsRepo: PreferencesRepository,
+    private val submissionRepo: SubmissionRepository?
+) : ViewModel() {
+
+    private val appContext = app.applicationContext
+
+    private val _selectedType = MutableStateFlow(ContentType.ALL)
+    private val _selectedCategory = MutableStateFlow(TopicCategory.ALL)
+    private val _searchQuery = MutableStateFlow("")
+    private val _shareTargetItem = MutableStateFlow<MediaContentItem?>(null)
+    private val _shareHistory = MutableStateFlow<List<ShareRecord>>(emptyList())
+    private val _studioDraft = MutableStateFlow(StudioDraftState())
+    private val _snackbarMessage = MutableStateFlow<String?>(null)
+    private val _isSubmitSheetOpen = MutableStateFlow(false)
+    private val _isSubmittingContent = MutableStateFlow(false)
+    private val _submitErrorMessage = MutableStateFlow<String?>(null)
+    private val _isPullRefreshing = MutableStateFlow(false)
+
+    private var previewRenderJob: Job? = null
+
+    init {
+        refreshStudioSourcePreview()
+        BackgroundSyncScheduler.schedulePeriodicRefresh(appContext, enabled = true)
+        BackgroundSyncScheduler.triggerImmediateRefresh(appContext, source = DataRefreshWorker.SOURCE_MANUAL)
+    }
+
+    private val submissionsStream = if (currentUserId.isNotBlank() && submissionRepo != null) {
+        submissionRepo.observeSubmissions(currentUserId)
+            .map<List<UserSubmission>, StreamSnapshot<List<UserSubmission>>> { StreamSnapshot.Data(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Error observing submissions", rootError)
+                emit(StreamSnapshot.Error(rootError.localizedMessage ?: "Failed to sync submissions"))
+            }
+    } else {
+        flowOf(StreamSnapshot.Data(emptyList()))
+    }
+
+    private val remoteSyncStream = if (currentUserId.isNotBlank() && submissionRepo != null) {
+        submissionRepo.observeSyncStatus(currentUserId)
+            .map<SyncStatusRecord?, StreamSnapshot<SyncStatusRecord?>> { StreamSnapshot.Data(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Error observing sync status", rootError)
+                emit(StreamSnapshot.Error(rootError.localizedMessage ?: "Sync telemetry unavailable"))
+            }
+    } else {
+        flowOf(StreamSnapshot.Data(null))
+    }
+
+    private val workerRunningFlow = BackgroundSyncScheduler.observeIsSyncing(appContext)
+
+    private data class FilterState(
+        val type: ContentType,
+        val category: TopicCategory,
+        val query: String,
+        val shareTarget: MediaContentItem?,
+        val history: List<ShareRecord>
+    )
+
+    private data class ComposerState(
+        val isOpen: Boolean,
+        val isSubmitting: Boolean,
+        val error: String?,
+        val draft: StudioDraftState,
+        val snackbar: String?
+    )
+
+    private val filterFlow = combine(
+        _selectedType,
+        _selectedCategory,
+        _searchQuery,
+        _shareTargetItem,
+        _shareHistory
+    ) { type, category, query, shareTarget, history ->
+        FilterState(type, category, query, shareTarget, history)
+    }
+
+    private val composerFlow = combine(
+        _isSubmitSheetOpen,
+        _isSubmittingContent,
+        _submitErrorMessage,
+        _studioDraft,
+        _snackbarMessage
+    ) { isOpen, isSubmitting, err, draft, snackbar ->
+        ComposerState(isOpen, isSubmitting, err, draft, snackbar)
+    }
+
+    private val cloudStateFlow = combine(
+        submissionsStream,
+        remoteSyncStream,
+        workerRunningFlow,
+        _isPullRefreshing
+    ) { subs, syncRec, workerRunning, pullRefreshing ->
+        CloudSyncBundle(subs, syncRec, workerRunning, pullRefreshing)
+    }
+
+    private data class CloudSyncBundle(
+        val subs: StreamSnapshot<List<UserSubmission>>,
+        val syncRec: StreamSnapshot<SyncStatusRecord?>,
+        val workerRunning: Boolean,
+        val pullRefreshing: Boolean
+    )
+
+    val uiState: StateFlow<MadarUiState> = combine(
+        prefsRepo.userState,
+        filterFlow,
+        composerFlow,
+        cloudStateFlow
+    ) { persisted, filters, composer, cloud ->
+        val subsSnap = cloud.subs
+        val syncSnap = cloud.syncRec
+        val workerRunning = cloud.workerRunning
+        val userSubmissions = when (subsSnap) {
+            is StreamSnapshot.Data -> subsSnap.value.map { it.toMediaContentItem() }
+            is StreamSnapshot.Error -> emptyList()
+        }
+        val remoteSyncRecord = when (syncSnap) {
+            is StreamSnapshot.Data -> syncSnap.value
+            is StreamSnapshot.Error -> null
+        }
+        val streamError = (subsSnap as? StreamSnapshot.Error)?.message
+            ?: (syncSnap as? StreamSnapshot.Error)?.message
+
+        val combinedItems = userSubmissions + ContentCatalog.items
+
+        val effectiveCount = maxOf(userSubmissions.size, persisted.lastSyncedCount)
+        val syncUi = BackgroundSyncUiState(
+            isSyncing = workerRunning || cloud.pullRefreshing,
+            autoRefreshEnabled = persisted.autoRefreshEnabled,
+            lastSyncEpochMillis = persisted.lastSyncEpochMillis,
+            lastSyncStatus = persisted.lastSyncStatus,
+            lastSyncSource = persisted.lastSyncSource,
+            syncedSubmissionsCount = effectiveCount,
+            remoteSyncRecord = remoteSyncRecord,
+            streamError = streamError
+        )
+
+        MadarUiState(
+            currentUserId = currentUserId,
+            defaultAuthorName = defaultAuthorName,
+            allItems = combinedItems,
+            userSubmissionCount = userSubmissions.size,
+            selectedType = filters.type,
+            selectedCategory = filters.category,
+            searchQuery = filters.query,
+            persisted = persisted,
+            syncState = syncUi,
+            isPullRefreshing = cloud.pullRefreshing,
+            isSubmitSheetOpen = composer.isOpen,
+            isSubmittingContent = composer.isSubmitting,
+            submitErrorMessage = composer.error,
+            shareTargetItem = filters.shareTarget,
+            shareHistory = filters.history,
+            studioDraft = composer.draft,
+            snackbarMessage = composer.snackbar
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = MadarUiState(
+            currentUserId = currentUserId,
+            defaultAuthorName = defaultAuthorName
+        )
+    )
+
+    fun openSubmitSheet() {
+        _submitErrorMessage.value = null
+        _isSubmitSheetOpen.value = true
+    }
+
+    fun dismissSubmitSheet() {
+        if (!_isSubmittingContent.value) {
+            _isSubmitSheetOpen.value = false
+            _submitErrorMessage.value = null
+        }
+    }
+
+    fun submitNewContent(input: SubmissionInput) {
+        val repo = submissionRepo
+        if (currentUserId.isBlank() || repo == null) {
+            _submitErrorMessage.value = if (uiState.value.isArabic) {
+                "يرجى تسجيل الدخول بحساب Google أولاً لحفظ ومزامنة المحتوى الجديد."
+            } else {
+                "Please sign in with Google first to save and sync new content."
+            }
+            return
+        }
+        viewModelScope.launch {
+            _isSubmittingContent.value = true
+            _submitErrorMessage.value = null
+            val result = repo.createSubmission(input)
+            _isSubmittingContent.value = false
+            if (result.isSuccess) {
+                _isSubmitSheetOpen.value = false
+                BackgroundSyncScheduler.triggerImmediateRefresh(
+                    appContext,
+                    source = DataRefreshWorker.SOURCE_MANUAL
+                )
+                val isArabic = uiState.value.isArabic
+                _snackbarMessage.value = if (isArabic) {
+                    "تم إرسال المحتوى وحفظه ومزامنته في السحابة بنجاح"
+                } else {
+                    "Content submitted, saved, and synced to cloud"
+                }
+            } else {
+                val err = result.exceptionOrNull()?.localizedMessage
+                _submitErrorMessage.value = err ?: if (uiState.value.isArabic) {
+                    "تعذر حفظ المحتوى، يرجى التحقق من الحقول"
+                } else {
+                    "Could not submit content. Please check all fields."
+                }
+            }
+        }
+    }
+
+    fun deleteUserSubmission(submissionId: String, onDeleted: () -> Unit = {}) {
+        val repo = submissionRepo ?: return
+        if (currentUserId.isBlank()) return
+        viewModelScope.launch {
+            val result = repo.deleteSubmission(currentUserId, submissionId)
+            val isArabic = uiState.value.isArabic
+            if (result.isSuccess) {
+                BackgroundSyncScheduler.triggerImmediateRefresh(
+                    appContext,
+                    source = DataRefreshWorker.SOURCE_MANUAL
+                )
+                _snackbarMessage.value = if (isArabic) "تم حذف المحتوى المُرسل" else "Submission deleted"
+                onDeleted()
+            } else {
+                _snackbarMessage.value = if (isArabic) "تعذر حذف المحتوى" else "Failed to delete submission"
+            }
+        }
+    }
+
+    fun triggerManualRefresh() {
+        if (_isPullRefreshing.value) return
+        viewModelScope.launch {
+            _isPullRefreshing.value = true
+            val isArabic = uiState.value.isArabic
+            try {
+                if (currentUserId.isNotBlank() && submissionRepo != null) {
+                    val result = submissionRepo.refreshAndRecordSync(
+                        userId = currentUserId,
+                        source = DataRefreshWorker.SOURCE_MANUAL,
+                        autoRefreshEnabled = uiState.value.persisted.autoRefreshEnabled
+                    )
+                    val now = System.currentTimeMillis()
+                    if (result.isSuccess) {
+                        val count = result.getOrDefault(0)
+                        prefsRepo.updateSyncTelemetry(
+                            epochMillis = now,
+                            status = "SUCCESS",
+                            source = DataRefreshWorker.SOURCE_MANUAL,
+                            syncedCount = count
+                        )
+                        _snackbarMessage.value = if (isArabic) {
+                            "تم تحديث البيانات والواجهة بنجاح"
+                        } else {
+                            "Data fetched and feed refreshed"
+                        }
+                    } else {
+                        prefsRepo.updateSyncTelemetry(
+                            epochMillis = now,
+                            status = "CACHED",
+                            source = DataRefreshWorker.SOURCE_MANUAL,
+                            syncedCount = uiState.value.userSubmissionCount
+                        )
+                        _snackbarMessage.value = if (isArabic) {
+                            "تم التحديث من النسخة المحلية المحفوظة"
+                        } else {
+                            "Refreshed from local cached data"
+                        }
+                    }
+                } else {
+                    delay(350)
+                    prefsRepo.updateSyncTelemetry(
+                        epochMillis = System.currentTimeMillis(),
+                        status = "CACHED",
+                        source = DataRefreshWorker.SOURCE_MANUAL,
+                        syncedCount = 0
+                    )
+                    _snackbarMessage.value = if (isArabic) {
+                        "تم تحديث القائمة بنجاح"
+                    } else {
+                        "Content list refreshed"
+                    }
+                }
+            } finally {
+                _isPullRefreshing.value = false
+            }
+        }
+    }
+
+    fun toggleAutoRefresh(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setAutoRefreshEnabled(enabled)
+            BackgroundSyncScheduler.schedulePeriodicRefresh(appContext, enabled = enabled)
+            val isArabic = uiState.value.isArabic
+            _snackbarMessage.value = if (enabled) {
+                if (isArabic) "تم تفعيل التحديث التلقائي بالخلفية كل 15 دقيقة" else "Background auto-refresh enabled (15m)"
+            } else {
+                if (isArabic) "تم إيقاف التحديث التلقائي بالخلفية مؤقتاً" else "Background auto-refresh paused"
+            }
+        }
+    }
+
+    fun selectType(type: ContentType) {
+        _selectedType.value = type
+    }
+
+    fun selectCategory(category: TopicCategory) {
+        _selectedCategory.value = category
+    }
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun toggleLike(itemId: String) {
+        val wasLiked = itemId in uiState.value.persisted.likedIds
+        val item = uiState.value.allItems.firstOrNull { it.id == itemId }
+        viewModelScope.launch {
+            prefsRepo.toggleLike(itemId)
+            if (item?.isUserSubmitted == true && currentUserId.isNotBlank() && submissionRepo != null) {
+                submissionRepo.incrementSubmissionStats(
+                    userId = currentUserId,
+                    submissionId = itemId,
+                    likesDelta = if (wasLiked) -1L else 1L
+                )
+            }
+        }
+    }
+
+    fun toggleSave(itemId: String) {
+        viewModelScope.launch { prefsRepo.toggleSave(itemId) }
+    }
+
+    fun votePoll(itemId: String, optionIndex: Int) {
+        viewModelScope.launch { prefsRepo.votePoll(itemId, optionIndex) }
+    }
+
+    fun setLanguage(language: GlobalLanguage) {
+        viewModelScope.launch { prefsRepo.setLanguage(language) }
+    }
+
+    fun toggleDarkTheme(currentDark: Boolean) {
+        viewModelScope.launch { prefsRepo.setDarkTheme(!currentDark) }
+    }
+
+    fun setVideoQuality(quality: VideoPlaybackQuality) {
+        viewModelScope.launch {
+            prefsRepo.setVideoQuality(quality.id)
+            val isArabic = uiState.value.isArabic
+            _snackbarMessage.value = if (isArabic) {
+                "تم ضبط جودة الفيديو: ${quality.title(true)} (${quality.dataUsageLabel(true)})"
+            } else {
+                "Video quality set to ${quality.title(false)} (${quality.dataUsageLabel(false)})"
+            }
+        }
+    }
+
+    fun openShareSheet(item: MediaContentItem) {
+        _shareTargetItem.value = item
+    }
+
+    fun dismissShareSheet() {
+        _shareTargetItem.value = null
+    }
+
+    fun consumeSnackbar() {
+        _snackbarMessage.value = null
+    }
+
+    fun showMessage(msg: String) {
+        _snackbarMessage.value = msg
+    }
+
+    fun updateStudioTitle(value: String) {
+        _studioDraft.update { it.copy(title = value) }
+    }
+
+    fun updateStudioBody(value: String) {
+        _studioDraft.update { it.copy(body = value) }
+    }
+
+    fun updateStudioHashtags(value: String) {
+        _studioDraft.update { it.copy(hashtags = value) }
+    }
+
+    fun selectStudioTemplate(drawableRes: Int) {
+        _studioDraft.update {
+            it.copy(
+                selectedTemplateRes = drawableRes,
+                pickedImageUri = null,
+                pickedVideoUri = null
+            )
+        }
+        refreshStudioSourcePreview()
+    }
+
+    fun setStudioPickedImageUri(uri: Uri?) {
+        _studioDraft.update {
+            it.copy(
+                pickedImageUri = uri,
+                pickedVideoUri = null,
+                enhancement = it.enhancement.copy(mediaKind = StudioMediaKind.PHOTO)
+            )
+        }
+        refreshStudioSourcePreview()
+    }
+
+    fun setStudioPickedVideoUri(uri: Uri?) {
+        _studioDraft.update {
+            it.copy(
+                pickedVideoUri = uri,
+                pickedImageUri = null,
+                enhancement = it.enhancement.copy(mediaKind = StudioMediaKind.VIDEO)
+            )
+        }
+        refreshStudioSourcePreview()
+    }
+
+    fun selectStudioMediaKind(kind: StudioMediaKind) {
+        _studioDraft.update {
+            it.copy(enhancement = it.enhancement.copy(mediaKind = kind))
+        }
+        refreshStudioSourcePreview()
+    }
+
+    fun updateStudioEnhancement(newSettings: MediaEnhancementSettings) {
+        _studioDraft.update { it.copy(enhancement = newSettings) }
+        schedulePreviewReprocess()
+    }
+
+    fun selectStudioFont(fontId: String) {
+        _studioDraft.update {
+            it.copy(enhancement = it.enhancement.copy(selectedFontId = fontId))
+        }
+    }
+
+    fun toggleStudioFontOverlay(enabled: Boolean) {
+        _studioDraft.update {
+            it.copy(enhancement = it.enhancement.copy(overlayTextEnabled = enabled))
+        }
+    }
+
+    fun updateStudioOverlayFontSize(sizeSp: Float) {
+        _studioDraft.update {
+            it.copy(enhancement = it.enhancement.copy(overlayFontSizeSp = sizeSp))
+        }
+    }
+
+    fun applyAutoEnhancePreset() {
+        _studioDraft.update {
+            val current = it.enhancement
+            it.copy(
+                enhancement = current.copy(
+                    denoiseStrength = 0.45f,
+                    sharpness = 0.58f,
+                    contrast = 1.18f,
+                    brightness = 8f,
+                    saturation = 1.24f,
+                    hdrBoost = true
+                )
+            )
+        }
+        schedulePreviewReprocess()
+    }
+
+    fun applyUltraDenoisePreset() {
+        _studioDraft.update {
+            val current = it.enhancement
+            it.copy(
+                enhancement = current.copy(
+                    denoiseStrength = 0.88f,
+                    sharpness = 0.42f,
+                    contrast = 1.10f,
+                    brightness = 4f,
+                    saturation = 1.10f,
+                    audioVoiceDenoise = true
+                )
+            )
+        }
+        schedulePreviewReprocess()
+    }
+
+    fun applyCinemaHdrPreset() {
+        _studioDraft.update {
+            val current = it.enhancement
+            it.copy(
+                enhancement = current.copy(
+                    denoiseStrength = 0.35f,
+                    sharpness = 0.66f,
+                    contrast = 1.32f,
+                    brightness = 6f,
+                    saturation = 1.35f,
+                    hdrBoost = true,
+                    upscaleTarget = VideoUpscaleTarget.UHD_4K
+                )
+            )
+        }
+        schedulePreviewReprocess()
+    }
+
+    fun resetEnhancement() {
+        _studioDraft.update {
+            val currentKind = it.enhancement.mediaKind
+            val currentFont = it.enhancement.selectedFontId
+            it.copy(
+                enhancement = MediaEnhancementSettings(
+                    mediaKind = currentKind,
+                    denoiseStrength = 0f,
+                    sharpness = 0f,
+                    contrast = 1f,
+                    brightness = 0f,
+                    saturation = 1f,
+                    hdrBoost = false,
+                    selectedFontId = currentFont
+                )
+            )
+        }
+        schedulePreviewReprocess()
+    }
+
+    fun toggleStudioBilingual(enabled: Boolean) {
+        _studioDraft.update { it.copy(includeBilingualTag = enabled) }
+    }
+
+    fun applySmartStarterTemplate(isArabic: Boolean) {
+        _studioDraft.update {
+            if (isArabic) {
+                it.copy(
+                    title = "جسور الثقافات: لحظة ملهمة بدقة فائقة للعالم",
+                    body = "تجمعنا القصص البصرية والابتكارات المحلية مهما اختلفت لغاتنا. شاركونا رؤيتكم من مدينتكم!",
+                    hashtags = "#مدار #تفاهم_عالمي #تنوع_ثقافي #GlobalUnderstanding"
+                )
+            } else {
+                it.copy(
+                    title = "Bridges of Culture: Ultra-Crisp Global Story",
+                    body = "Visual stories and local creativity unite us across every border. Share what inspires your community!",
+                    hashtags = "#Madar #GlobalUnderstanding #CultureConnect #ShareYourStory"
+                )
+            }
+        }
+    }
+
+    private fun refreshStudioSourcePreview() {
+        previewRenderJob?.cancel()
+        previewRenderJob = viewModelScope.launch {
+            val draft = _studioDraft.value
+            _studioDraft.update { it.copy(isProcessingMedia = true) }
+
+            val activeUri = if (draft.enhancement.mediaKind == StudioMediaKind.VIDEO) {
+                draft.pickedVideoUri ?: draft.pickedImageUri
+            } else {
+                draft.pickedImageUri
+            }
+
+            val (sourceBmp, meta) = MediaEnhancer.loadSourcePreview(
+                context = appContext,
+                mediaKind = draft.enhancement.mediaKind,
+                pickedUri = activeUri,
+                fallbackRes = draft.selectedTemplateRes
+            )
+            val enhancedBmp = sourceBmp?.let { MediaEnhancer.processPreview(it, draft.enhancement) }
+            _studioDraft.update {
+                it.copy(
+                    sourceBitmap = sourceBmp,
+                    enhancedBitmap = enhancedBmp,
+                    mediaMetadata = meta,
+                    isProcessingMedia = false
+                )
+            }
+        }
+    }
+
+    private fun schedulePreviewReprocess() {
+        previewRenderJob?.cancel()
+        previewRenderJob = viewModelScope.launch {
+            delay(85)
+            val draft = _studioDraft.value
+            val source = draft.sourceBitmap ?: return@launch
+            _studioDraft.update { it.copy(isProcessingMedia = true) }
+            val enhancedBmp = MediaEnhancer.processPreview(source, draft.enhancement)
+            _studioDraft.update {
+                it.copy(
+                    enhancedBitmap = enhancedBmp,
+                    isProcessingMedia = false
+                )
+            }
+        }
+    }
+
+    fun executeDirectShare(
+        item: MediaContentItem,
+        platform: SocialPlatform,
+        customCaption: String
+    ) {
+        val uri = SocialShareManager.exportDrawableToUri(appContext, item.imageRes, item.id)
+        val storyUrl = "https://madar.global/story/${item.id}"
+        val outcome = SocialShareManager.shareToPlatform(
+            context = appContext,
+            platform = platform,
+            caption = customCaption,
+            mediaUri = uri,
+            mimeType = "image/*",
+            mediaUrl = storyUrl
+        )
+        recordShare(item.title.get(uiState.value.language), platform, outcome, item)
+    }
+
+    fun executeDirectWebShare(
+        item: MediaContentItem,
+        platform: SocialPlatform,
+        customCaption: String
+    ) {
+        val storyUrl = "https://madar.global/story/${item.id}"
+        val opened = SocialShareManager.launchDirectWebShare(
+            context = appContext,
+            platform = platform,
+            text = customCaption,
+            mediaUrl = storyUrl
+        )
+        if (opened) {
+            recordShare(
+                item.title.get(uiState.value.language),
+                platform,
+                ShareLaunchOutcome.LaunchedFallback(platform, viaWeb = true),
+                item
+            )
+        } else {
+            val isArabic = uiState.value.isArabic
+            _snackbarMessage.value = if (isArabic) {
+                "تم نسخ النص والرابط للحافظة"
+            } else {
+                "Caption & share link copied to clipboard"
+            }
+        }
+    }
+
+    fun executeSystemShare(item: MediaContentItem, customCaption: String) {
+        val uri = SocialShareManager.exportDrawableToUri(appContext, item.imageRes, item.id)
+        SocialShareManager.copyToClipboard(appContext, "Madar Share", customCaption)
+        SocialShareManager.openSystemChooser(appContext, customCaption, uri, "image/*")
+        recordShare(item.title.get(uiState.value.language), SocialPlatform.FACEBOOK, ShareLaunchOutcome.LaunchedSystemSheet, item)
+    }
+
+    private fun buildStudioCaption(platform: SocialPlatform): Pair<String, String> {
+        val draft = _studioDraft.value
+        val isArabic = uiState.value.isArabic
+        val title = draft.title.ifBlank {
+            if (isArabic) "رسالة عالمية عبر مدار" else "Global Perspective via Madar"
+        }
+        val body = buildString {
+            append(
+                draft.body.ifBlank {
+                    if (isArabic) "محتوى ملهم لتعزيز التواصل والفهم العالمي." else "Inspiring visual story for global understanding."
+                }
+            )
+            if (draft.includeBilingualTag) {
+                append(if (isArabic) "\n\n🌍 Shared globally via Madar" else "\n\n🌍 مشاركة عالمية عبر مدار")
+            }
+        }
+        val formatted = SocialShareManager.formatCustomCaption(title, body, draft.hashtags, platform)
+        return title to formatted
+    }
+
+    fun publishStudioPost(platform: SocialPlatform) {
+        viewModelScope.launch {
+            val draft = _studioDraft.value
+            val (title, formatted) = buildStudioCaption(platform)
+
+            val usePickedVideo = draft.enhancement.mediaKind == StudioMediaKind.VIDEO && draft.pickedVideoUri != null
+            val mediaUri: Uri?
+            val mimeType: String
+
+            if (usePickedVideo) {
+                mediaUri = draft.pickedVideoUri
+                mimeType = "video/*"
+            } else {
+                _studioDraft.update { it.copy(isProcessingMedia = true) }
+                val enhancedUri = draft.sourceBitmap?.let { src ->
+                    MediaEnhancer.exportEnhancedForSharing(
+                        context = appContext,
+                        source = src,
+                        settings = draft.enhancement,
+                        overlayHeadline = title
+                    )
+                }
+                _studioDraft.update { it.copy(isProcessingMedia = false) }
+                mediaUri = enhancedUri ?: draft.pickedImageUri ?: SocialShareManager.exportDrawableToUri(
+                    appContext,
+                    draft.selectedTemplateRes,
+                    "studio_${draft.selectedTemplateRes}"
+                )
+                mimeType = "image/*"
+            }
+
+            val outcome = SocialShareManager.shareToPlatform(
+                context = appContext,
+                platform = platform,
+                caption = formatted,
+                mediaUri = mediaUri,
+                mimeType = mimeType,
+                mediaUrl = "https://madar.global/studio"
+            )
+            recordShare(title, platform, outcome, null)
+        }
+    }
+
+    fun publishStudioViaWebLink(platform: SocialPlatform) {
+        val (title, formatted) = buildStudioCaption(platform)
+        val opened = SocialShareManager.launchDirectWebShare(
+            context = appContext,
+            platform = platform,
+            text = formatted,
+            mediaUrl = "https://madar.global/studio"
+        )
+        if (opened) {
+            recordShare(title, platform, ShareLaunchOutcome.LaunchedFallback(platform, viaWeb = true), null)
+        } else {
+            val isArabic = uiState.value.isArabic
+            _snackbarMessage.value = if (isArabic) {
+                "تم نسخ النص ورابط النشر المباشر"
+            } else {
+                "Studio caption & link copied to clipboard"
+            }
+        }
+    }
+
+    private fun recordShare(
+        title: String,
+        platform: SocialPlatform,
+        outcome: ShareLaunchOutcome,
+        item: MediaContentItem?
+    ) {
+        val isArabic = uiState.value.isArabic
+        viewModelScope.launch {
+            prefsRepo.incrementShare(platform)
+            if (item?.isUserSubmitted == true && currentUserId.isNotBlank() && submissionRepo != null) {
+                submissionRepo.incrementSubmissionStats(
+                    userId = currentUserId,
+                    submissionId = item.id,
+                    sharesDelta = 1L
+                )
+            }
+        }
+        val record = ShareRecord(
+            id = "${System.currentTimeMillis()}_${platform.id}",
+            itemTitle = title,
+            platform = platform,
+            language = uiState.value.language,
+            timestampLabel = if (isArabic) "الآن" else "Just now"
+        )
+        _shareHistory.update { listOf(record) + it.take(19) }
+
+        val msg = when (outcome) {
+            is ShareLaunchOutcome.LaunchedNativeApp ->
+                if (isArabic) "تم تصدير النسخة المحسّنة وفتح ${platform.labelAr}" else "Enhanced media exported & ${platform.labelEn} opened"
+            is ShareLaunchOutcome.LaunchedFallback ->
+                if (outcome.viaWeb) {
+                    if (isArabic) "تم نسخ النص وفتح ${platform.labelAr} عبر المتصفح" else "Caption copied & opened ${platform.labelEn} web"
+                } else {
+                    if (isArabic) "تم تجهيز النسخة المحسّنة في نافذة المشاركة" else "Enhanced media & caption ready in Share Sheet"
+                }
+            ShareLaunchOutcome.LaunchedSystemSheet ->
+                if (isArabic) "تم تجهيز المحتوى والوسوم في نافذة المشاركة" else "Media & caption ready in System Share"
+        }
+        _snackbarMessage.value = msg
+    }
+
+    companion object {
+        private const val TAG = "MadarViewModel"
+    }
+}

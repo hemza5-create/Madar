@@ -1,0 +1,134 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSubmission(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.location is string && data.location.size() >= 1 && data.location.size() <= 80 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+             data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 400 &&
+             data.fullStory is string && data.fullStory.size() >= 5 && data.fullStory.size() <= 2000 &&
+             (!('culturalInsight' in data) || data.culturalInsight == null || (data.culturalInsight is string && data.culturalInsight.size() <= 300)) &&
+             data.contentType in ['VIDEO', 'ITEM', 'IMAGE'] &&
+             data.topicCategory in ['CULTURE', 'INNOVATION', 'NATURE', 'COMMUNITY'] &&
+             data.templateKey in ['hero_global', 'story_culture', 'tech_future', 'ocean_nature'] &&
+             data.hashtags is list && data.hashtags.size() <= 10 &&
+             (data.hashtags.size() == 0 || (data.hashtags[0] is string && data.hashtags[0].size() <= 40)) &&
+             data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 10000000 &&
+             data.sharesCount is int && data.sharesCount >= 0 && data.sharesCount <= 10000000 &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 3600 &&
+             data.readMinutes is int && data.readMinutes >= 1 && data.readMinutes <= 60;
+    }
+
+    function isValidSyncStatus(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.source in ['periodic_worker', 'manual_refresh', 'realtime_stream'] &&
+             data.status in ['SUCCESS', 'SYNCING', 'CACHED'] &&
+             data.syncedCount is int && data.syncedCount >= 0 && data.syncedCount <= 100000 &&
+             data.autoRefreshEnabled is bool;
+    }
+
+    match /users/{userId}/submissions/{submissionId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(submissionId);
+      allow list: if isOwner(userId) && isValidId(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidId(submissionId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'authorName', 'location', 'title', 'summary', 'fullStory',
+                         'contentType', 'topicCategory', 'templateKey', 'hashtags',
+                         'likesCount', 'sharesCount', 'durationSeconds', 'readMinutes',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'authorName', 'location', 'title', 'summary', 'fullStory',
+                         'culturalInsight', 'contentType', 'topicCategory', 'templateKey', 'hashtags',
+                         'likesCount', 'sharesCount', 'durationSeconds', 'readMinutes',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidSubmission(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidId(submissionId) &&
+                       isValidSubmission(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'authorName', 'location', 'title', 'summary', 'fullStory',
+                         'culturalInsight', 'contentType', 'topicCategory', 'templateKey',
+                         'hashtags', 'likesCount', 'sharesCount', 'durationSeconds',
+                         'readMinutes', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(submissionId);
+    }
+
+    match /users/{userId}/sync_status/{statusId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(statusId);
+      allow list: if isOwner(userId) && isValidId(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidId(statusId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'source', 'status', 'syncedCount',
+                         'autoRefreshEnabled', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'source', 'status', 'syncedCount',
+                         'autoRefreshEnabled', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidSyncStatus(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidId(statusId) &&
+                       isValidSyncStatus(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'source', 'status', 'syncedCount', 'autoRefreshEnabled', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(statusId);
+    }
+  }
+}

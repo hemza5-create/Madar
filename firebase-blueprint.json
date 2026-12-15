@@ -1,0 +1,160 @@
+{
+  "entities": {
+    "UserSubmission": {
+      "title": "UserSubmission",
+      "description": "User-submitted global story, video, or image post stored in Firestore and synchronized via background worker.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated author UID matching request.auth.uid."
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Display name of the contributor."
+        },
+        "location": {
+          "type": "string",
+          "description": "City or region where the story originates."
+        },
+        "title": {
+          "type": "string",
+          "description": "Headline of the submitted content."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Short summary shown in Explore cards."
+        },
+        "fullStory": {
+          "type": "string",
+          "description": "Detailed narrative or article body."
+        },
+        "culturalInsight": {
+          "type": "string",
+          "description": "Optional cross-cultural sharing note."
+        },
+        "contentType": {
+          "type": "string",
+          "enum": ["VIDEO", "ITEM", "IMAGE"],
+          "description": "Content format matching ContentType enum."
+        },
+        "topicCategory": {
+          "type": "string",
+          "enum": ["CULTURE", "INNOVATION", "NATURE", "COMMUNITY"],
+          "description": "Topic category matching TopicCategory enum."
+        },
+        "templateKey": {
+          "type": "string",
+          "enum": ["hero_global", "story_culture", "tech_future", "ocean_nature"],
+          "description": "Bundled visual template identifier."
+        },
+        "hashtags": {
+          "type": "array",
+          "description": "Up to 10 hashtags for direct social sharing."
+        },
+        "likesCount": {
+          "type": "integer",
+          "description": "Non-negative likes counter."
+        },
+        "sharesCount": {
+          "type": "integer",
+          "description": "Non-negative shares counter."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Video duration in seconds."
+        },
+        "readMinutes": {
+          "type": "integer",
+          "description": "Estimated read time in minutes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp() on mutation."
+        }
+      },
+      "required": [
+        "userId",
+        "authorName",
+        "location",
+        "title",
+        "summary",
+        "fullStory",
+        "contentType",
+        "topicCategory",
+        "templateKey",
+        "hashtags",
+        "likesCount",
+        "sharesCount",
+        "durationSeconds",
+        "readMinutes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncStatus": {
+      "title": "SyncStatus",
+      "description": "Background data refresh worker telemetry and sync state for the signed-in user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["periodic_worker", "manual_refresh", "realtime_stream"],
+          "description": "Origin of the latest data refresh."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["SUCCESS", "SYNCING", "CACHED"],
+          "description": "Latest sync state."
+        },
+        "syncedCount": {
+          "type": "integer",
+          "description": "Number of remote submissions refreshed."
+        },
+        "autoRefreshEnabled": {
+          "type": "boolean",
+          "description": "Whether periodic WorkManager auto-refresh is active."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp() on refresh."
+        }
+      },
+      "required": [
+        "userId",
+        "source",
+        "status",
+        "syncedCount",
+        "autoRefreshEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/UserSubmission" },
+      "description": "User-submitted content posts owned by the signed-in user."
+    },
+    "/users/{userId}/sync_status/{statusId}": {
+      "schema": { "$ref": "#/entities/SyncStatus" },
+      "description": "Background refresh worker status documents owned by the signed-in user."
+    }
+  }
+}
