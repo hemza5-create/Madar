@@ -1,10 +1,12 @@
 <resources>
-    <string name="app_name">مدار</string>
-    <string name="nav_explore">استكشاف</string>
-    <string name="nav_studio">استوديو النشر</string>
-    <string name="nav_impact">الأثر والمحفوظات</string>
-    <string name="search_placeholder">ابحث في الفيديوهات والمقالات والصور...</string>
-    <string name="share_sheet_title">مشاركة مباشرة لزيادة التفاعل العالمي</string>
-    <string name="share_copied_feedback">تم نسخ النص والوسوم لسهولة اللصق</string>
-    <string name="share_fallback_note">تطبيق المنصة غير مثبت؛ تم فتح المشاركة البديلة</string>
+    <string name="app_name">Madar</string>
+    <string name="nav_explore">Explore</string>
+    <string name="nav_studio">Share Studio</string>
+    <string name="nav_impact">Impact &amp; Saved</string>
+    <string name="search_placeholder">Search videos, articles, and photos...</string>
+    <string name="share_sheet_title">Publish directly to grow global engagement</string>
+    <string name="share_copied_feedback">Caption and hashtags copied to clipboard</string>
+    <string name="share_fallback_note">Platform app is not installed; opened fallback sharing</string>
+    <string name="facebook_app_id" translatable="false">000000000000000</string>
+    <string name="facebook_client_token" translatable="false">configure_in_secrets_panel</string>
 </resources>

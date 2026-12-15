@@ -64,11 +64,13 @@ import com.example.media.StudioMediaKind
 import com.example.model.AppStrings
 import com.example.model.FontLibrary
 import com.example.model.SocialPlatform
+import com.example.social.queue.PublishJobEntity
 import com.example.ui.MadarUiState
 import com.example.ui.components.BeforeAfterComparisonStage
 import com.example.ui.components.FontLibraryPickerSheet
 import com.example.ui.components.FontLibraryStudioSection
 import com.example.ui.components.ProEnhancerControlPanel
+import com.example.ui.components.SocialAutomationPanel
 import com.example.ui.components.brandColor
 import com.example.ui.components.brandIcon
 
@@ -94,6 +96,11 @@ fun ShareStudioScreen(
     onApplyStarter: () -> Unit,
     onPublishToPlatform: (SocialPlatform) -> Unit,
     onPublishViaWebLink: (SocialPlatform) -> Unit = {},
+    onAutomateBackgroundCampaign: (List<SocialPlatform>) -> Unit = {},
+    onRetryPublishJob: (String) -> Unit = {},
+    onCancelPublishJob: (String) -> Unit = {},
+    onClearFinishedPublishJobs: () -> Unit = {},
+    onDispatchQueuedJobInteractive: (PublishJobEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isArabic = uiState.isArabic
@@ -263,7 +270,7 @@ fun ShareStudioScreen(
                         metadata = draft.mediaMetadata,
                         settings = draft.enhancement,
                         overlayHeadline = draft.title.ifBlank {
-                            if (isArabic) "مدار • محتوى عالمي عالي الدقة" else "Madar • Ultra-Crisp Global Story"
+                            if (isArabic) "Madar • محتوى عالمي عالي الدقة" else "Madar • Ultra-Crisp Global Story"
                         },
                         isProcessing = draft.isProcessingMedia,
                         isArabic = isArabic
@@ -561,6 +568,17 @@ fun ShareStudioScreen(
                     }
                 }
             }
+
+            SocialAutomationPanel(
+                integrations = uiState.platformIntegrations,
+                publishQueue = uiState.publishQueue,
+                language = language,
+                onAutomatePublish = onAutomateBackgroundCampaign,
+                onRetryJob = onRetryPublishJob,
+                onCancelJob = onCancelPublishJob,
+                onClearFinished = onClearFinishedPublishJobs,
+                onDispatchInteractiveFallback = onDispatchQueuedJobInteractive
+            )
 
             Spacer(modifier = Modifier.height(20.dp))
         }

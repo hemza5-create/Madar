@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Madar</string>
+    <string name="nav_explore">खोजें</string>
+    <string name="nav_studio">स्टूडियो</string>
+    <string name="nav_impact">प्रभाव और सहेजी गई सामग्री</string>
+    <string name="search_placeholder">वीडियो, लेख और फ़ोटो खोजें...</string>
+    <string name="share_sheet_title">वैश्विक जुड़ाव बढ़ाने के लिए सीधे प्रकाशित करें</string>
+    <string name="share_copied_feedback">कैप्शन और हैशटैग क्लिपबोर्ड पर कॉपी किए गए</string>
+    <string name="share_fallback_note">प्लेटफ़ॉर्म ऐप इंस्टॉल नहीं है; वैकल्पिक साझाकरण खोला गया</string>
+</resources>

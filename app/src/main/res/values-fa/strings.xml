@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Madar</string>
+    <string name="nav_explore">کاوش</string>
+    <string name="nav_studio">استودیوی انتشار</string>
+    <string name="nav_impact">تأثیر و ذخیره‌ها</string>
+    <string name="search_placeholder">جستجو در ویدیوها، مقالات و تصاویر...</string>
+    <string name="share_sheet_title">انتشار مستقیم برای افزایش تعامل جهانی</string>
+    <string name="share_copied_feedback">متن و هشتگ‌ها برای جای‌گذاری آسان کپی شدند</string>
+    <string name="share_fallback_note">برنامه این شبکه نصب نیست؛ روش اشتراک‌گذاری جایگزین باز شد</string>
+</resources>

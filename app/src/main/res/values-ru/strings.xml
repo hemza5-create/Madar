@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Madar</string>
+    <string name="nav_explore">Обзор</string>
+    <string name="nav_studio">Студия</string>
+    <string name="nav_impact">Охват и избранное</string>
+    <string name="search_placeholder">Поиск видео, статей и фото...</string>
+    <string name="share_sheet_title">Прямая публикация для глобального отклика</string>
+    <string name="share_copied_feedback">Текст и хэштеги скопированы в буфер обмена</string>
+    <string name="share_fallback_note">Приложение платформы не установлено; открыта альтернативная отправка</string>
+</resources>

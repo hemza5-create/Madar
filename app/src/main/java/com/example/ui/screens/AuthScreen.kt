@@ -65,6 +65,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
 import com.example.model.GlobalLanguage
+import com.example.ui.components.MadarWordmarkLogo
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -338,13 +339,26 @@ fun AuthScreen(
                     )
                 }
 
-                Text(
-                    text = if (isRtl) "مرحباً بك في مدار" else "Welcome to Madar",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (isRtl) "مرحباً بك في" else "Welcome to",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    MadarWordmarkLogo(
+                        contentDescription = "Madar",
+                        cornerRadius = 14.dp,
+                        modifier = Modifier
+                            .widthIn(max = 216.dp)
+                            .fillMaxWidth()
+                            .testTag("auth_madar_wordmark")
+                    )
+                }
 
                 Text(
                     text = if (isRtl) {

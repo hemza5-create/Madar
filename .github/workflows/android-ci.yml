@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
@@ -25,8 +25,8 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          cmdline-tools-version: 14742923
-          accept-android-sdk-licenses: true
+          cmdline-tools: true
+          accept-android-sdk-licenses: 'yes'
 
       - name: Prepare Gradle wrapper, env, and debug keystore
         run: |

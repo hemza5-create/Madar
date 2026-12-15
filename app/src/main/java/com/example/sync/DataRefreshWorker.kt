@@ -19,8 +19,16 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import java.util.concurrent.TimeUnit
+
+data class SyncCompletionEvent(
+    val timestampMillis: Long,
+    val syncedCount: Int,
+    val source: String
+)
 
 class DataRefreshWorker(
     appContext: Context,
@@ -67,7 +75,8 @@ class DataRefreshWorker(
             Result.success(
                 workDataOf(
                     KEY_SYNCED_COUNT to count,
-                    KEY_SYNC_TIMESTAMP to now
+                    KEY_SYNC_TIMESTAMP to now,
+                    KEY_SOURCE to source
                 )
             )
         } else {
@@ -143,6 +152,30 @@ object BackgroundSyncScheduler {
             workManager.getWorkInfosForUniqueWorkFlow(PERIODIC_WORK_NAME)
         ) { immediateInfos, periodicInfos ->
             (immediateInfos + periodicInfos).any { it.state == WorkInfo.State.RUNNING }
+        }.distinctUntilChanged()
+    }
+
+    fun observeSyncCompletions(context: Context): Flow<SyncCompletionEvent> {
+        val workManager = WorkManager.getInstance(context.applicationContext)
+        return combine(
+            workManager.getWorkInfosForUniqueWorkFlow(IMMEDIATE_WORK_NAME),
+            workManager.getWorkInfosForUniqueWorkFlow(PERIODIC_WORK_NAME)
+        ) { immediateInfos, periodicInfos ->
+            (immediateInfos + periodicInfos)
+                .filter { it.state == WorkInfo.State.SUCCEEDED }
+                .mapNotNull { info ->
+                    val ts = info.outputData.getLong(DataRefreshWorker.KEY_SYNC_TIMESTAMP, 0L)
+                    if (ts <= 0L) null
+                    else SyncCompletionEvent(
+                        timestampMillis = ts,
+                        syncedCount = info.outputData.getInt(DataRefreshWorker.KEY_SYNCED_COUNT, 0),
+                        source = info.outputData.getString(DataRefreshWorker.KEY_SOURCE)
+                            ?: DataRefreshWorker.SOURCE_PERIODIC
+                    )
+                }
+                .maxByOrNull { it.timestampMillis }
         }
+            .mapNotNull { it }
+            .distinctUntilChanged()
     }
 }

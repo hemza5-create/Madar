@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Madar</string>
+    <string name="nav_explore">Jelajahi</string>
+    <string name="nav_studio">Studio</string>
+    <string name="nav_impact">Dampak &amp; Tersimpan</string>
+    <string name="search_placeholder">Cari video, artikel, dan foto...</string>
+    <string name="share_sheet_title">Publikasikan langsung untuk menjangkau audiens global</string>
+    <string name="share_copied_feedback">Takarir dan tagar disalin ke papan klip</string>
+    <string name="share_fallback_note">Aplikasi platform belum terpasang; berbagi alternatif dibuka</string>
+</resources>

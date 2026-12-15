@@ -1,8 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -107,10 +105,9 @@ fun InteractiveVideoStage(
         currentSecond.toInt() in line.startSec..line.endSec
     } ?: item.captions.firstOrNull()
 
-    val subtleZoom by animateFloatAsState(
+    val subtleZoomState = rememberPowerSafeSmoothFloat(
         targetValue = if (isPlaying && !isSwitchingQuality) 1.07f else 1.0f,
-        animationSpec = spring(stiffness = 60f),
-        label = "videoMotion"
+        dampingSpeed = 6f
     )
 
     Card(
@@ -134,8 +131,9 @@ fun InteractiveVideoStage(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = subtleZoom
-                            scaleY = subtleZoom
+                            val zoom = subtleZoomState.value
+                            scaleX = zoom
+                            scaleY = zoom
                         }
                 )
                 Box(

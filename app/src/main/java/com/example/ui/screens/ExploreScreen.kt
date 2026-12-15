@@ -143,7 +143,7 @@ fun ExploreScreen(
                 }
                 if (items.isEmpty()) {
                     item(span = { GridItemSpan(2) }) {
-                        EmptyFilterCard(isArabic = isArabic, onReset = {
+                        EmptyFilterCard(strings = AppStrings.of(language), onReset = {
                             onSearchChange("")
                             onSelectType(ContentType.ALL)
                             onSelectCategory(TopicCategory.ALL)
@@ -187,7 +187,7 @@ fun ExploreScreen(
                 }
                 if (items.isEmpty()) {
                     item {
-                        EmptyFilterCard(isArabic = isArabic, onReset = {
+                        EmptyFilterCard(strings = AppStrings.of(language), onReset = {
                             onSearchChange("")
                             onSelectType(ContentType.ALL)
                             onSelectCategory(TopicCategory.ALL)
@@ -272,7 +272,7 @@ private fun ExploreFilterHeader(
                     IconButton(onClick = { onSearchChange("") }) {
                         Icon(
                             imageVector = Icons.Filled.Clear,
-                            contentDescription = if (isArabic) "مسح البحث" else "Clear search"
+                            contentDescription = strings.clearSearchLabel
                         )
                     }
                 }
@@ -788,7 +788,7 @@ private fun OverlayChip(
 
 @Composable
 private fun EmptyFilterCard(
-    isArabic: Boolean,
+    strings: com.example.model.LocalizedUiStrings,
     onReset: () -> Unit
 ) {
     Card(
@@ -810,11 +810,11 @@ private fun EmptyFilterCard(
                 modifier = Modifier.size(36.dp)
             )
             Text(
-                text = if (isArabic) "لا توجد نتائج مطابقة للبحث الحالي" else "No matching media items found",
+                text = strings.emptyFilterTitle,
                 style = MaterialTheme.typography.titleMedium
             )
             Button(onClick = onReset) {
-                Text(if (isArabic) "عرض كل المحتوى" else "Reset Filters")
+                Text(strings.resetFiltersLabel)
             }
         }
     }

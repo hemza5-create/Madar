@@ -335,7 +335,7 @@ fun MadarApp(
             bottomBar = {
                 if (!isWideScreen && isTopLevel) {
                     NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f)
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.42f else 0.58f)
                     ) {
                         topDestinations.forEach { dest ->
                             val selected = currentRoute == dest.route
@@ -388,7 +388,7 @@ fun MadarApp(
             ) {
                 if (isWideScreen && isTopLevel) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.42f else 0.58f),
                         modifier = Modifier.fillMaxHeight()
                     ) {
                         topDestinations.forEach { dest ->
@@ -487,7 +487,7 @@ fun MadarApp(
                                             language = uiState.language,
                                             includeBilingualBridge = true
                                         )
-                                        viewModel.executeDirectShare(item, platform, formatted)
+                                        viewModel.executeDirectShare(item, platform, formatted, context)
                                     },
                                     onManualRefresh = viewModel::triggerManualRefresh,
                                     onToggleAutoRefresh = viewModel::toggleAutoRefresh,
@@ -515,8 +515,15 @@ fun MadarApp(
                                     onFontSizeChange = viewModel::updateStudioOverlayFontSize,
                                     onToggleBilingual = viewModel::toggleStudioBilingual,
                                     onApplyStarter = { viewModel.applySmartStarterTemplate(isArabic) },
-                                    onPublishToPlatform = viewModel::publishStudioPost,
-                                    onPublishViaWebLink = viewModel::publishStudioViaWebLink
+                                    onPublishToPlatform = { platform -> viewModel.publishStudioPost(platform, context) },
+                                    onPublishViaWebLink = viewModel::publishStudioViaWebLink,
+                                    onAutomateBackgroundCampaign = viewModel::queueStudioBackgroundCampaign,
+                                    onRetryPublishJob = viewModel::retryPublishJob,
+                                    onCancelPublishJob = viewModel::cancelPublishJob,
+                                    onClearFinishedPublishJobs = viewModel::clearFinishedPublishJobs,
+                                    onDispatchQueuedJobInteractive = { job ->
+                                        viewModel.dispatchQueuedJobInteractive(job, context)
+                                    }
                                 )
                             }
 
@@ -557,7 +564,7 @@ fun MadarApp(
                                                 language = uiState.language,
                                                 includeBilingualBridge = true
                                             )
-                                            viewModel.executeDirectShare(item, platform, formatted)
+                                            viewModel.executeDirectShare(item, platform, formatted, context)
                                         },
                                         onDeleteSubmission = if (item.isUserSubmitted) {
                                             {
@@ -596,11 +603,15 @@ fun MadarApp(
             language = uiState.language,
             onDismiss = viewModel::dismissShareSheet,
             onShareToPlatform = { platform, caption ->
-                viewModel.executeDirectShare(shareTarget, platform, caption)
+                viewModel.executeDirectShare(shareTarget, platform, caption, context)
                 viewModel.dismissShareSheet()
             },
             onShareViaWebLink = { platform, caption ->
                 viewModel.executeDirectWebShare(shareTarget, platform, caption)
+                viewModel.dismissShareSheet()
+            },
+            onQueueBackgroundPublish = { platform, caption ->
+                viewModel.queueAsyncPublishItem(shareTarget, platform, caption)
                 viewModel.dismissShareSheet()
             },
             onShareSystem = { caption ->

@@ -1,11 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,15 +32,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.AppStrings
 import com.example.model.GlobalLanguage
 import com.example.ui.BackgroundSyncUiState
 import java.text.SimpleDateFormat
@@ -63,32 +57,22 @@ fun SyncAndSubmitBanner(
     onOpenSubmitContent: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isRtl = language.isRtl
     val isArabic = language == GlobalLanguage.ARABIC
-
-    val infiniteTransition = rememberInfiniteTransition(label = "syncSpin")
-    val spinAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "spin"
-    )
+    val strings = AppStrings.of(language)
+    val spinClock = rememberPowerSafeAnimationClock(active = syncState.isSyncing)
 
     val timeText = if (syncState.lastSyncEpochMillis > 0L) {
         val formatter = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
         formatter.format(Date(syncState.lastSyncEpochMillis))
     } else {
-        if (isArabic) "تلقائي" else "Auto"
+        ""
     }
 
     val statusText = when {
-        syncState.isSyncing -> if (isArabic) "جاري المزامنة بالخلفية..." else "Background sync running..."
-        !syncState.autoRefreshEnabled -> if (isArabic) "التحديث التلقائي متوقف" else "Auto-refresh paused"
-        syncState.lastSyncStatus == "SUCCESS" -> if (isArabic) "مُحدّث تلقائياً • $timeText" else "Auto-synced • $timeText"
-        else -> if (isArabic) "خدمة الخلفية نشطة (كل 15 د)" else "Background service active (15m)"
+        syncState.isSyncing -> strings.syncRunning
+        !syncState.autoRefreshEnabled -> strings.syncPaused
+        syncState.lastSyncStatus == "SUCCESS" && timeText.isNotEmpty() -> "${strings.syncActive} • $timeText"
+        else -> strings.syncActive
     }
 
     Card(
@@ -132,7 +116,13 @@ fun SyncAndSubmitBanner(
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .size(20.dp)
-                                    .then(if (syncState.isSyncing) Modifier.rotate(spinAngle) else Modifier)
+                                    .graphicsLayer {
+                                        rotationZ = if (syncState.isSyncing) {
+                                            (spinClock.floatValue * 300f) % 360f
+                                        } else {
+                                            0f
+                                        }
+                                    }
                             )
                         }
                     }
@@ -141,7 +131,7 @@ fun SyncAndSubmitBanner(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isArabic) "حالة المزامنة التلقائية" else if (isRtl) "وضعیت همگام‌سازی" else "Background Auto-Refresh",
+                            text = strings.syncBannerTitle,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,

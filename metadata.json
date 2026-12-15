@@ -1,5 +1,5 @@
 {
-  "name": "مدار",
+  "name": "Madar",
   "description": "منصة عالمية لعرض الفيديوهات والمقالات والصور مع أدوات مشاركة مباشرة عبر فيسبوك وتيك توك وإنستجرام وتويتر لتعزيز التفاعل والفهم العالمي.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
@@ -29,10 +30,18 @@ import com.example.model.TopicCategory
 import com.example.model.VideoPlaybackQuality
 import com.example.sharing.ShareLaunchOutcome
 import com.example.sharing.SocialShareManager
+import com.example.social.PlatformIntegrationStatus
+import com.example.social.SocialPublishRequest
+import com.example.social.UnifiedSocialLibrary
+import com.example.social.queue.PublishJobEntity
 import com.example.sync.BackgroundSyncScheduler
 import com.example.sync.DataRefreshWorker
+import com.example.sync.SocialAutomationScheduler
+import com.example.sync.SyncCompletionEvent
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +49,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -90,6 +101,8 @@ data class MadarUiState(
     val shareTargetItem: MediaContentItem? = null,
     val shareHistory: List<ShareRecord> = emptyList(),
     val studioDraft: StudioDraftState = StudioDraftState(),
+    val platformIntegrations: List<PlatformIntegrationStatus> = emptyList(),
+    val publishQueue: List<PublishJobEntity> = emptyList(),
     val snackbarMessage: String? = null
 ) {
     val language: GlobalLanguage get() = persisted.language
@@ -140,45 +153,82 @@ class MadarViewModel(
     private val _isSubmittingContent = MutableStateFlow(false)
     private val _submitErrorMessage = MutableStateFlow<String?>(null)
     private val _isPullRefreshing = MutableStateFlow(false)
+    private val _streamRefreshEpoch = MutableStateFlow(0L)
+    private val _lastWorkerCompletion = MutableStateFlow<SyncCompletionEvent?>(null)
+    private val _workerFetchedSubmissions = MutableStateFlow<List<UserSubmission>?>(null)
+
+    private val socialLibrary = UnifiedSocialLibrary()
+    private val publishQueueFlow = SocialAutomationScheduler.observeQueue(appContext)
 
     private var previewRenderJob: Job? = null
 
     init {
         refreshStudioSourcePreview()
-        BackgroundSyncScheduler.schedulePeriodicRefresh(appContext, enabled = true)
+
+        viewModelScope.launch {
+            prefsRepo.userState
+                .map { it.autoRefreshEnabled }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    BackgroundSyncScheduler.schedulePeriodicRefresh(appContext, enabled = enabled)
+                }
+        }
+
+        viewModelScope.launch {
+            BackgroundSyncScheduler.observeSyncCompletions(appContext).collect { event ->
+                _lastWorkerCompletion.value = event
+                if (currentUserId.isNotBlank() && submissionRepo != null) {
+                    val fetched = submissionRepo.fetchLatestSubmissions(currentUserId)
+                    if (fetched.isSuccess) {
+                        _workerFetchedSubmissions.value = fetched.getOrNull()
+                    }
+                    _streamRefreshEpoch.update { it + 1 }
+                }
+            }
+        }
+
         BackgroundSyncScheduler.triggerImmediateRefresh(appContext, source = DataRefreshWorker.SOURCE_MANUAL)
     }
 
-    private val submissionsStream = if (currentUserId.isNotBlank() && submissionRepo != null) {
-        submissionRepo.observeSubmissions(currentUserId)
-            .map<List<UserSubmission>, StreamSnapshot<List<UserSubmission>>> { StreamSnapshot.Data(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing submissions", rootError)
-                emit(StreamSnapshot.Error(rootError.localizedMessage ?: "Failed to sync submissions"))
-            }
-    } else {
-        flowOf(StreamSnapshot.Data(emptyList()))
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val submissionsStream = _streamRefreshEpoch.flatMapLatest {
+        if (currentUserId.isNotBlank() && submissionRepo != null) {
+            submissionRepo.observeSubmissions(currentUserId)
+                .map<List<UserSubmission>, StreamSnapshot<List<UserSubmission>>> { items ->
+                    _workerFetchedSubmissions.value = null
+                    StreamSnapshot.Data(items)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing submissions", rootError)
+                    emit(StreamSnapshot.Error(rootError.localizedMessage ?: "Failed to sync submissions"))
+                }
+        } else {
+            flowOf(StreamSnapshot.Data(emptyList()))
+        }
     }
 
-    private val remoteSyncStream = if (currentUserId.isNotBlank() && submissionRepo != null) {
-        submissionRepo.observeSyncStatus(currentUserId)
-            .map<SyncStatusRecord?, StreamSnapshot<SyncStatusRecord?>> { StreamSnapshot.Data(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing sync status", rootError)
-                emit(StreamSnapshot.Error(rootError.localizedMessage ?: "Sync telemetry unavailable"))
-            }
-    } else {
-        flowOf(StreamSnapshot.Data(null))
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val remoteSyncStream = _streamRefreshEpoch.flatMapLatest {
+        if (currentUserId.isNotBlank() && submissionRepo != null) {
+            submissionRepo.observeSyncStatus(currentUserId)
+                .map<SyncStatusRecord?, StreamSnapshot<SyncStatusRecord?>> { StreamSnapshot.Data(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing sync status", rootError)
+                    emit(StreamSnapshot.Error(rootError.localizedMessage ?: "Sync telemetry unavailable"))
+                }
+        } else {
+            flowOf(StreamSnapshot.Data(null))
+        }
     }
 
     private val workerRunningFlow = BackgroundSyncScheduler.observeIsSyncing(appContext)
@@ -219,51 +269,95 @@ class MadarViewModel(
         ComposerState(isOpen, isSubmitting, err, draft, snackbar)
     }
 
+    private val workerSyncFlow = combine(
+        workerRunningFlow,
+        _isPullRefreshing,
+        _lastWorkerCompletion,
+        _workerFetchedSubmissions
+    ) { workerRunning, pullRefreshing, workerCompletion, workerFetched ->
+        WorkerSyncSnapshot(workerRunning, pullRefreshing, workerCompletion, workerFetched)
+    }
+
     private val cloudStateFlow = combine(
         submissionsStream,
         remoteSyncStream,
-        workerRunningFlow,
-        _isPullRefreshing
-    ) { subs, syncRec, workerRunning, pullRefreshing ->
-        CloudSyncBundle(subs, syncRec, workerRunning, pullRefreshing)
+        workerSyncFlow
+    ) { subs, syncRec, workerSync ->
+        CloudSyncBundle(subs, syncRec, workerSync)
     }
+
+    private data class WorkerSyncSnapshot(
+        val workerRunning: Boolean,
+        val pullRefreshing: Boolean,
+        val workerCompletion: SyncCompletionEvent?,
+        val workerFetched: List<UserSubmission>?
+    )
 
     private data class CloudSyncBundle(
         val subs: StreamSnapshot<List<UserSubmission>>,
         val syncRec: StreamSnapshot<SyncStatusRecord?>,
-        val workerRunning: Boolean,
-        val pullRefreshing: Boolean
+        val workerSync: WorkerSyncSnapshot
     )
 
     val uiState: StateFlow<MadarUiState> = combine(
         prefsRepo.userState,
         filterFlow,
         composerFlow,
-        cloudStateFlow
-    ) { persisted, filters, composer, cloud ->
+        cloudStateFlow,
+        publishQueueFlow
+    ) { persisted, filters, composer, cloud, publishQueue ->
         val subsSnap = cloud.subs
         val syncSnap = cloud.syncRec
-        val workerRunning = cloud.workerRunning
-        val userSubmissions = when (subsSnap) {
-            is StreamSnapshot.Data -> subsSnap.value.map { it.toMediaContentItem() }
-            is StreamSnapshot.Error -> emptyList()
+        val workerSync = cloud.workerSync
+        val activeSubmissions = when {
+            workerSync.workerFetched != null -> workerSync.workerFetched
+            subsSnap is StreamSnapshot.Data -> subsSnap.value
+            else -> emptyList()
         }
+        val userSubmissions = activeSubmissions.map { it.toMediaContentItem() }
         val remoteSyncRecord = when (syncSnap) {
             is StreamSnapshot.Data -> syncSnap.value
             is StreamSnapshot.Error -> null
         }
-        val streamError = (subsSnap as? StreamSnapshot.Error)?.message
-            ?: (syncSnap as? StreamSnapshot.Error)?.message
+        val streamError = if (workerSync.workerFetched == null) {
+            (subsSnap as? StreamSnapshot.Error)?.message
+                ?: (syncSnap as? StreamSnapshot.Error)?.message
+        } else {
+            null
+        }
 
         val combinedItems = userSubmissions + ContentCatalog.items
 
-        val effectiveCount = maxOf(userSubmissions.size, persisted.lastSyncedCount)
+        val remoteEpochMillis = remoteSyncRecord?.updatedAt?.toDate()?.time ?: 0L
+        val workerEpochMillis = workerSync.workerCompletion?.timestampMillis ?: 0L
+        val latestSyncMillis = maxOf(
+            persisted.lastSyncEpochMillis,
+            remoteEpochMillis,
+            workerEpochMillis
+        )
+
+        val latestStatus = when {
+            workerSync.workerRunning || workerSync.pullRefreshing -> "SYNCING"
+            remoteSyncRecord?.status == "SUCCESS" || workerEpochMillis > 0L -> "SUCCESS"
+            else -> persisted.lastSyncStatus
+        }
+
+        val latestSource = remoteSyncRecord?.source
+            ?: workerSync.workerCompletion?.source
+            ?: persisted.lastSyncSource
+
+        val effectiveCount = when {
+            workerSync.workerFetched != null -> userSubmissions.size
+            subsSnap is StreamSnapshot.Data -> userSubmissions.size
+            else -> maxOf(persisted.lastSyncedCount, workerSync.workerCompletion?.syncedCount ?: 0)
+        }
+
         val syncUi = BackgroundSyncUiState(
-            isSyncing = workerRunning || cloud.pullRefreshing,
+            isSyncing = workerSync.workerRunning || workerSync.pullRefreshing,
             autoRefreshEnabled = persisted.autoRefreshEnabled,
-            lastSyncEpochMillis = persisted.lastSyncEpochMillis,
-            lastSyncStatus = persisted.lastSyncStatus,
-            lastSyncSource = persisted.lastSyncSource,
+            lastSyncEpochMillis = latestSyncMillis,
+            lastSyncStatus = latestStatus,
+            lastSyncSource = latestSource,
             syncedSubmissionsCount = effectiveCount,
             remoteSyncRecord = remoteSyncRecord,
             streamError = streamError
@@ -279,18 +373,20 @@ class MadarViewModel(
             searchQuery = filters.query,
             persisted = persisted,
             syncState = syncUi,
-            isPullRefreshing = cloud.pullRefreshing,
+            isPullRefreshing = workerSync.pullRefreshing,
             isSubmitSheetOpen = composer.isOpen,
             isSubmittingContent = composer.isSubmitting,
             submitErrorMessage = composer.error,
             shareTargetItem = filters.shareTarget,
             shareHistory = filters.history,
             studioDraft = composer.draft,
+            platformIntegrations = socialLibrary.getIntegrationStatuses(),
+            publishQueue = publishQueue,
             snackbarMessage = composer.snackbar
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = MadarUiState(
             currentUserId = currentUserId,
             defaultAuthorName = defaultAuthorName
@@ -325,6 +421,8 @@ class MadarViewModel(
             val result = repo.createSubmission(input)
             _isSubmittingContent.value = false
             if (result.isSuccess) {
+                _workerFetchedSubmissions.value = null
+                _streamRefreshEpoch.update { it + 1 }
                 _isSubmitSheetOpen.value = false
                 BackgroundSyncScheduler.triggerImmediateRefresh(
                     appContext,
@@ -354,6 +452,8 @@ class MadarViewModel(
             val result = repo.deleteSubmission(currentUserId, submissionId)
             val isArabic = uiState.value.isArabic
             if (result.isSuccess) {
+                _workerFetchedSubmissions.value = null
+                _streamRefreshEpoch.update { it + 1 }
                 BackgroundSyncScheduler.triggerImmediateRefresh(
                     appContext,
                     source = DataRefreshWorker.SOURCE_MANUAL
@@ -373,6 +473,10 @@ class MadarViewModel(
             val isArabic = uiState.value.isArabic
             try {
                 if (currentUserId.isNotBlank() && submissionRepo != null) {
+                    val fetched = submissionRepo.fetchLatestSubmissions(currentUserId)
+                    if (fetched.isSuccess) {
+                        _workerFetchedSubmissions.value = fetched.getOrNull()
+                    }
                     val result = submissionRepo.refreshAndRecordSync(
                         userId = currentUserId,
                         source = DataRefreshWorker.SOURCE_MANUAL,
@@ -387,6 +491,7 @@ class MadarViewModel(
                             source = DataRefreshWorker.SOURCE_MANUAL,
                             syncedCount = count
                         )
+                        _streamRefreshEpoch.update { it + 1 }
                         _snackbarMessage.value = if (isArabic) {
                             "تم تحديث البيانات والواجهة بنجاح"
                         } else {
@@ -728,19 +833,55 @@ class MadarViewModel(
     fun executeDirectShare(
         item: MediaContentItem,
         platform: SocialPlatform,
+        customCaption: String,
+        hostContext: Context = appContext
+    ) {
+        viewModelScope.launch {
+            val uri = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                SocialShareManager.exportDrawableToUri(appContext, item.imageRes, item.id)
+            }
+            val storyUrl = "https://madar.global/story/${item.id}"
+            val outcome = socialLibrary.dispatchInteractive(
+                context = hostContext,
+                request = SocialPublishRequest(
+                    platform = platform,
+                    title = item.title.get(uiState.value.language),
+                    caption = customCaption,
+                    mediaUrl = storyUrl,
+                    localMediaUri = uri,
+                    mimeType = "image/*"
+                )
+            )
+            recordShare(item.title.get(uiState.value.language), platform, outcome, item)
+        }
+    }
+
+    fun queueAsyncPublishItem(
+        item: MediaContentItem,
+        platform: SocialPlatform,
         customCaption: String
     ) {
-        val uri = SocialShareManager.exportDrawableToUri(appContext, item.imageRes, item.id)
-        val storyUrl = "https://madar.global/story/${item.id}"
-        val outcome = SocialShareManager.shareToPlatform(
-            context = appContext,
-            platform = platform,
-            caption = customCaption,
-            mediaUri = uri,
-            mimeType = "image/*",
-            mediaUrl = storyUrl
-        )
-        recordShare(item.title.get(uiState.value.language), platform, outcome, item)
+        viewModelScope.launch {
+            val isArabic = uiState.value.isArabic
+            val uri = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                SocialShareManager.exportDrawableToUri(appContext, item.imageRes, item.id)
+            }
+            val storyUrl = "https://madar.global/story/${item.id}"
+            SocialAutomationScheduler.enqueuePublishJob(
+                context = appContext,
+                platform = platform,
+                title = item.title.get(uiState.value.language),
+                caption = customCaption,
+                mediaUrl = storyUrl,
+                localMediaUri = uri,
+                mimeType = if (item.type == ContentType.VIDEO) "video/*" else "image/*"
+            )
+            _snackbarMessage.value = if (isArabic) {
+                "تمت جدولة النشر غير المتزامن إلى ${platform.labelAr} بالخلفية"
+            } else {
+                "Queued async background publish to ${platform.labelEn}"
+            }
+        }
     }
 
     fun executeDirectWebShare(
@@ -799,7 +940,7 @@ class MadarViewModel(
         return title to formatted
     }
 
-    fun publishStudioPost(platform: SocialPlatform) {
+    fun publishStudioPost(platform: SocialPlatform, hostContext: Context = appContext) {
         viewModelScope.launch {
             val draft = _studioDraft.value
             val (title, formatted) = buildStudioCaption(platform)
@@ -813,33 +954,127 @@ class MadarViewModel(
                 mimeType = "video/*"
             } else {
                 _studioDraft.update { it.copy(isProcessingMedia = true) }
-                val enhancedUri = draft.sourceBitmap?.let { src ->
-                    MediaEnhancer.exportEnhancedForSharing(
-                        context = appContext,
-                        source = src,
-                        settings = draft.enhancement,
-                        overlayHeadline = title
+                val enhancedUri = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    draft.sourceBitmap?.let { src ->
+                        MediaEnhancer.exportEnhancedForSharing(
+                            context = appContext,
+                            source = src,
+                            settings = draft.enhancement,
+                            overlayHeadline = title
+                        )
+                    } ?: draft.pickedImageUri ?: SocialShareManager.exportDrawableToUri(
+                        appContext,
+                        draft.selectedTemplateRes,
+                        "studio_${draft.selectedTemplateRes}"
                     )
                 }
                 _studioDraft.update { it.copy(isProcessingMedia = false) }
-                mediaUri = enhancedUri ?: draft.pickedImageUri ?: SocialShareManager.exportDrawableToUri(
-                    appContext,
-                    draft.selectedTemplateRes,
-                    "studio_${draft.selectedTemplateRes}"
-                )
+                mediaUri = enhancedUri
                 mimeType = "image/*"
             }
 
-            val outcome = SocialShareManager.shareToPlatform(
-                context = appContext,
-                platform = platform,
-                caption = formatted,
-                mediaUri = mediaUri,
-                mimeType = mimeType,
-                mediaUrl = "https://madar.global/studio"
+            val outcome = socialLibrary.dispatchInteractive(
+                context = hostContext,
+                request = SocialPublishRequest(
+                    platform = platform,
+                    title = title,
+                    caption = formatted,
+                    mediaUrl = "https://madar.global/studio",
+                    localMediaUri = mediaUri,
+                    mimeType = mimeType
+                )
             )
             recordShare(title, platform, outcome, null)
         }
+    }
+
+    fun queueStudioBackgroundCampaign(platforms: List<SocialPlatform>) {
+        if (platforms.isEmpty()) return
+        viewModelScope.launch {
+            val draft = _studioDraft.value
+            val isArabic = uiState.value.isArabic
+            val title = draft.title.ifBlank {
+                if (isArabic) "رسالة عالمية عبر مدار" else "Global Perspective via Madar"
+            }
+
+            val usePickedVideo = draft.enhancement.mediaKind == StudioMediaKind.VIDEO && draft.pickedVideoUri != null
+            val mediaUri: Uri?
+            val mimeType: String
+
+            if (usePickedVideo) {
+                mediaUri = draft.pickedVideoUri
+                mimeType = "video/*"
+            } else {
+                _studioDraft.update { it.copy(isProcessingMedia = true) }
+                mediaUri = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    draft.sourceBitmap?.let { src ->
+                        MediaEnhancer.exportEnhancedForSharing(
+                            context = appContext,
+                            source = src,
+                            settings = draft.enhancement,
+                            overlayHeadline = title
+                        )
+                    } ?: draft.pickedImageUri ?: SocialShareManager.exportDrawableToUri(
+                        appContext,
+                        draft.selectedTemplateRes,
+                        "studio_${draft.selectedTemplateRes}"
+                    )
+                }
+                _studioDraft.update { it.copy(isProcessingMedia = false) }
+                mimeType = "image/*"
+            }
+
+            SocialAutomationScheduler.enqueueCampaign(
+                context = appContext,
+                platforms = platforms,
+                title = title,
+                captionProvider = { platform -> buildStudioCaption(platform).second },
+                mediaUrl = "https://madar.global/studio",
+                localMediaUri = mediaUri,
+                mimeType = mimeType
+            )
+
+            _snackbarMessage.value = if (isArabic) {
+                "تمت جدولة النشر غير المتزامن على ${platforms.size} منصات بالخلفية"
+            } else {
+                "Scheduled async background publishing across ${platforms.size} platforms"
+            }
+        }
+    }
+
+    fun retryPublishJob(jobId: String) {
+        viewModelScope.launch {
+            SocialAutomationScheduler.retryJob(appContext, jobId)
+        }
+    }
+
+    fun cancelPublishJob(jobId: String) {
+        viewModelScope.launch {
+            SocialAutomationScheduler.cancelAndRemoveJob(appContext, jobId)
+        }
+    }
+
+    fun clearFinishedPublishJobs() {
+        viewModelScope.launch {
+            SocialAutomationScheduler.clearFinishedJobs(appContext)
+        }
+    }
+
+    fun dispatchQueuedJobInteractive(job: PublishJobEntity, hostContext: Context = appContext) {
+        val platform = SocialPlatform.entries.firstOrNull { it.id == job.platformId } ?: return
+        val uri = job.localMediaUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val outcome = socialLibrary.dispatchInteractive(
+            context = hostContext,
+            request = SocialPublishRequest(
+                platform = platform,
+                title = job.title,
+                caption = job.caption,
+                mediaUrl = job.mediaUrl,
+                localMediaUri = uri,
+                mimeType = job.mimeType
+            )
+        )
+        recordShare(job.title, platform, outcome, null)
     }
 
     fun publishStudioViaWebLink(platform: SocialPlatform) {

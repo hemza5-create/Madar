@@ -831,7 +831,7 @@ fun FontLibraryPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(

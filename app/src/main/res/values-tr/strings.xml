@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Madar</string>
+    <string name="nav_explore">Keşfet</string>
+    <string name="nav_studio">Stüdyo</string>
+    <string name="nav_impact">Etki ve Kaydedilenler</string>
+    <string name="search_placeholder">Video, makale ve fotoğraf ara...</string>
+    <string name="share_sheet_title">Küresel etkileşimi artırmak için doğrudan yayınlayın</string>
+    <string name="share_copied_feedback">Metin ve etiketler panoya kopyalandı</string>
+    <string name="share_fallback_note">Platform uygulaması yüklü değil; alternatif paylaşım açıldı</string>
+</resources>

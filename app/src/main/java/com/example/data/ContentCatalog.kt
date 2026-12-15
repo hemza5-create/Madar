@@ -61,7 +61,7 @@ object ContentCatalog {
                 fa = "در شهرهای ساحلی جهان، پل‌های پیاده و میدان‌های رو به دریا به صحنه‌های زنده تبادل فرهنگی و گفت‌وگوی انسانی تبدیل شده‌اند."
             ),
             culturalInsight = MultilingualText(
-                ar = "رؤية عالمية: مشاركة قصص الأماكن العامة باللغتين العربية والإنجليزية تضاعف التفاعل الدولي بنسبة 3.2×.",
+                ar = "رؤية عالمية: مشاركة قصص الأماكن العامة بأكثر من لغة تضاعف التفاعل الدولي بنسبة 3.2×.",
                 en = "Global Insight: Sharing civic space stories bilingually increases cross-cultural engagement by 3.2x.",
                 fr = "Aperçu mondial : Partager ces récits en plusieurs langues multiplie l'engagement par 3,2.",
                 es = "Visión global: Compartir historias urbanas de forma bilingüe multiplica la interacción por 3,2.",
@@ -236,10 +236,10 @@ object ContentCatalog {
             type = ContentType.ITEM,
             category = TopicCategory.CULTURE,
             title = MultilingualText(
-                ar = "عناصر التراث الحي: حكاية النول والنحاس في الأسواق التاريخية",
-                en = "Living Heritage Items: Stories of Loom & Brass in Historic Courtyards",
-                fr = "Objets de Patrimoine : Tissage et laiton dans les cours historiques",
-                es = "Objetos de Patrimonio: Telares y bronce en patios históricos",
+                ar = "روائع التراث الحي: حكاية النول والنحاس في الأسواق التاريخية",
+                en = "Living Heritage Crafts: Stories of Loom & Brass in Historic Courtyards",
+                fr = "Savoir-faire du patrimoine : Tissage et laiton dans les cours historiques",
+                es = "Patrimonio vivo: Telares y bronce en patios históricos",
                 ru = "Живое наследие: истории ткачества и чеканки на исторических рынках",
                 zh = "活态遗产：古老市集里的织布机与黄铜工艺",
                 pt = "Patrimônio Vivo: Histórias de tear e bronze em pátios históricos",
@@ -251,7 +251,7 @@ object ContentCatalog {
                 fa = "میراث زنده: حکایت دار قالی و هنر مسگری در بازارهای تاریخی"
             ),
             summary = MultilingualText(
-                ar = "عنصر معرفي تفاعلي يوثق 5 مهارات حرفية عالمية تتوارثها الأجيال، مع بطاقات جاهزة للنشر على إنستجرام وفيسبوك.",
+                ar = "مقال تفاعلي يوثق 5 مهارات حرفية عالمية تتوارثها الأجيال، مع بطاقات جاهزة للنشر على إنستغرام وفيسبوك.",
                 en = "An interactive cultural feature documenting 5 timeless artisan crafts passed across generations.",
                 fr = "Un dossier culturel documentant 5 savoir-faire artisanaux transmis de génération en génération.",
                 es = "Un artículo interactivo que documenta 5 oficios artesanales transmitidos por generaciones.",
@@ -281,7 +281,7 @@ object ContentCatalog {
                 fa = "در قلب بازارهای قدیمی، فرش‌های دست‌بافت و فانوس‌های مسی حافظه زنده هنر و رنگ‌های طبیعی‌اند."
             ),
             culturalInsight = MultilingualText(
-                ar = "معلومة للتفاعل: المنشورات التي تبرز قصة الحرفي خلف المنتج تحقق 2.5× مشاركات أعلى على إنستجرام.",
+                ar = "معلومة للتفاعل: المنشورات التي تبرز قصة الحرفي خلف المنتج تحقق 2.5× مشاركات أعلى على إنستغرام.",
                 en = "Engagement Tip: Posts highlighting the maker behind the craft earn 2.5x more saves and shares on Instagram.",
                 fr = "Conseil : Mettre en lumière l'artisan génère 2,5x plus de partages.",
                 es = "Consejo: Destacar al artesano detrás de cada pieza genera 2.5x más compartidos.",
@@ -672,7 +672,7 @@ object ContentCatalog {
                 fa = "راهنمای انتشار تعاملی: ۴ گام برای افزایش تعامل جهانی در شبکه‌ها"
             ),
             summary = MultilingualText(
-                ar = "عناصر عملية لصنّاع المحتوى حول توحيد الرسالة البصرية وتكييفها مع فيسبوك وتيك توك وإنستجرام وتويتر.",
+                ar = "خطوات عملية لصنّاع المحتوى لتوحيد الرسالة البصرية وتكييفها مع فيسبوك وتيك توك وإنستغرام وإكس.",
                 en = "Practical building blocks for creators to adapt stories across Facebook, TikTok, Instagram, and X.",
                 fr = "Des outils pratiques pour adapter vos récits à Facebook, TikTok, Instagram et X.",
                 es = "Claves prácticas para adaptar cada historia a Facebook, TikTok, Instagram y X.",
@@ -717,19 +717,19 @@ object ContentCatalog {
                 fa = "همین حالا امتحان کنید: دکمه انتشار مستقیم زیر هر کارت متن را خودکار برای هر شبکه تنظیم می‌کند."
             ),
             author = MultilingualText(
-                ar = "مختبر مدار للتفاعل",
+                ar = "مختبر Madar للتفاعل",
                 en = "Madar Engagement Lab",
                 fr = "Laboratoire Madar",
                 es = "Laboratorio Madar",
                 ru = "Лаборатория Madar",
                 zh = "Madar 互动实验室",
                 pt = "Laboratório Madar",
-                hi = "मदार एंगेजमेंट लैब",
+                hi = "Madar एंगेजमेंट लैब",
                 id = "Madar Engagement Lab",
                 tr = "Madar Etkileşim Laboratuvarı",
                 de = "Madar Engagement Lab",
                 it = "Laboratorio Madar",
-                fa = "آزمایشگاه تعامل مدار"
+                fa = "آزمایشگاه تعامل Madar"
             ),
             location = MultilingualText(
                 ar = "منصة عالمية مفتوحة",

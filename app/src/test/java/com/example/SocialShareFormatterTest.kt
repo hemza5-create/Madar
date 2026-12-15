@@ -41,10 +41,21 @@ class SocialShareFormatterTest {
 
         GlobalLanguage.entries.forEach { lang ->
             val strings = AppStrings.of(lang)
-            assertFalse(strings.appName.isBlank())
+            assertEquals("Madar", strings.appName)
             assertFalse(strings.exploreNav.isBlank())
             assertFalse(strings.studioNav.isBlank())
             assertFalse(strings.impactNav.isBlank())
+            assertFalse(strings.clearSearchLabel.isBlank())
+            assertFalse(strings.emptyFilterTitle.isBlank())
+            assertFalse(strings.resetFiltersLabel.isBlank())
+            assertFalse(strings.emptySavedTitle.isBlank())
+            assertFalse(strings.emptySavedBody.isBlank())
+            assertFalse(strings.syncBannerTitle.isBlank())
+            assertFalse(strings.syncRunning.isBlank())
+            assertFalse(strings.syncPaused.isBlank())
+            assertFalse(strings.syncActive.isBlank())
+            assertFalse(strings.automationPanelTitle.isBlank())
+            assertFalse(strings.automationPanelSubtitle.isBlank())
         }
     }
 

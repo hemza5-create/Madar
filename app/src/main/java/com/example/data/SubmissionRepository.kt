@@ -12,14 +12,16 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.tasks.await
 
 class SubmissionRepository(
@@ -46,23 +48,31 @@ class SubmissionRepository(
             db.collection("users")
                 .document(userId)
                 .collection("submissions")
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
                     snapshot.toObjects(
                         UserSubmission::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
                 }
-                .catch { error ->
+                .retryWhen { error, attempt ->
                     val firestoreError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
                         .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    if (firestoreError == null && error is CancellationException) {
+                        false
+                    } else {
+                        val exceptionToLog = firestoreError ?: (error as? Exception)
+                        if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                            handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        }
+                        if (firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                            false
+                        } else {
+                            delay(minOf(15_000L, 1_500L * (attempt + 1)))
+                            true
+                        }
                     }
-                    throw error
                 }
         )
     }
@@ -78,7 +88,7 @@ class SubmissionRepository(
                 .document(userId)
                 .collection("sync_status")
                 .document("latest")
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
                     if (snapshot.exists()) {
                         snapshot.toObject(
@@ -89,18 +99,53 @@ class SubmissionRepository(
                         null
                     }
                 }
-                .catch { error ->
+                .retryWhen { error, attempt ->
                     val firestoreError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
                         .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                    if (firestoreError == null && error is CancellationException) {
+                        false
+                    } else {
+                        val exceptionToLog = firestoreError ?: (error as? Exception)
+                        if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                            handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                        }
+                        if (firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                            false
+                        } else {
+                            delay(minOf(15_000L, 1_500L * (attempt + 1)))
+                            true
+                        }
                     }
-                    throw error
                 }
         )
+    }
+
+    suspend fun fetchLatestSubmissions(userId: String): Result<List<UserSubmission>> {
+        val path = "users/$userId/submissions"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            val snapshot = try {
+                db.collection("users").document(uid).collection("submissions")
+                    .get(Source.SERVER)
+                    .await()
+            } catch (_: Exception) {
+                db.collection("users").document(uid).collection("submissions")
+                    .get(Source.DEFAULT)
+                    .await()
+            }
+            val items = snapshot.toObjects(
+                UserSubmission::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+            Result.success(items)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
     suspend fun createSubmission(input: SubmissionInput): Result<String> {

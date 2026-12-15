@@ -1,25 +1,17 @@
 package com.example.ui.components
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -34,12 +27,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private data class OrbitingAsset(
@@ -61,51 +52,9 @@ fun AnimatedCosmicBackdrop(
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "madar_cosmos_transition")
-
-    // 1. Slow continuous galaxy rotation
-    val galaxyAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 110_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "galaxy_rotation"
-    )
-
-    // 2. Slow continuous Earth globe rotation
-    val earthAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 48_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "earth_rotation"
-    )
-
-    // 3. Continuous circular orbital revolution of icons around Earth
-    val orbitAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 24_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "icon_orbit_angle"
-    )
-
-    // 4. Subtle star twinkle & atmospheric pulse
-    val twinklePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4_200, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "star_twinkle"
-    )
+    // Lifecycle-bound monotonic clock: pauses on ON_PAUSE/ON_STOP and stays
+    // completely immune to system ANIMATOR_DURATION_SCALE = 0f in Power Saving Mode.
+    val elapsedClock = rememberPowerSafeAnimationClock(active = true)
 
     val orbitingIcons = remember {
         listOf(
@@ -122,7 +71,7 @@ fun AnimatedCosmicBackdrop(
             OrbitingAsset(
                 resId = R.drawable.img_orbit_video,
                 baseAngleDeg = 150f,
-                glowColor = Color(0xFFFB7185)
+                glowColor = Color(0xFF34D399)
             )
         )
     }
@@ -170,7 +119,7 @@ fun AnimatedCosmicBackdrop(
         val earthRadiusPx = with(density) { (earthSize * 0.5f).toPx() }
         val iconHalfPx = with(density) { (iconSize * 0.5f).toPx() }
 
-        // Layer 1: Slowly rotating pure Milky Way starfield
+        // Layer 1: Hardware-accelerated rotating Milky Way starfield (read state inside graphicsLayer only)
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -182,17 +131,28 @@ fun AnimatedCosmicBackdrop(
                 modifier = Modifier
                     .requiredSize(galaxySquareSize)
                     .graphicsLayer {
-                        rotationZ = galaxyAngle
+                        compositingStrategy = CompositingStrategy.Offscreen
+                        rotationZ = (elapsedClock.floatValue * (360f / 110f)) % 360f
                     }
             )
         }
 
         // Layer 2: Procedural twinkling stars, Earth atmospheric aura, & circular orbit rings
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Auto
+                }
+        ) {
+            val seconds = elapsedClock.floatValue
+            val orbitAngle = (seconds * (360f / 24f)) % 360f
+            val twinklePhase = 0.5f + 0.5f * sin((seconds / 4.2f) * 2f * PI).toFloat()
+
             // Twinkling cosmic stars
             twinkleStars.forEach { star ->
-                val wave = 0.5f + 0.5f * sin(((twinklePhase + star.phaseOffset) * 2f * PI)).toFloat()
-                val alpha = 0.30f + 0.65f * wave
+                val wave = 0.5f + 0.5f * sin(((seconds / 4.2f) + star.phaseOffset) * 2f * PI).toFloat()
+                val alpha = 0.32f + 0.65f * wave
                 val pos = Offset(size.width * star.xFraction, size.height * star.yFraction)
                 val r = star.radiusDp.dp.toPx()
                 drawCircle(
@@ -213,8 +173,8 @@ fun AnimatedCosmicBackdrop(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF38BDF8).copy(alpha = 0.34f + 0.08f * twinklePhase),
-                        Color(0xFF1D4ED8).copy(alpha = 0.14f),
+                        Color(0xFF38BDF8).copy(alpha = 0.36f + 0.08f * twinklePhase),
+                        Color(0xFF1D4ED8).copy(alpha = 0.15f),
                         Color.Transparent
                     ),
                     center = orbitCenter,
@@ -224,14 +184,14 @@ fun AnimatedCosmicBackdrop(
                 center = orbitCenter
             )
 
-            // Primary circular orbit path
+            // Primary circular orbit path (emerald green & cosmic blue gradient)
             drawCircle(
                 brush = Brush.sweepGradient(
                     colors = listOf(
-                        Color(0xFF38BDF8).copy(alpha = 0.42f),
-                        Color(0xFFF59E0B).copy(alpha = 0.24f),
-                        Color(0xFF60A5FA).copy(alpha = 0.46f),
-                        Color(0xFF38BDF8).copy(alpha = 0.42f)
+                        Color(0xFF38BDF8).copy(alpha = 0.44f),
+                        Color(0xFF4ADE80).copy(alpha = 0.34f),
+                        Color(0xFF60A5FA).copy(alpha = 0.48f),
+                        Color(0xFF38BDF8).copy(alpha = 0.44f)
                     ),
                     center = orbitCenter
                 ),
@@ -248,7 +208,7 @@ fun AnimatedCosmicBackdrop(
 
             // Subtle outer orbital echo ring
             drawCircle(
-                color = Color(0xFF93C5FD).copy(alpha = 0.12f),
+                color = Color(0xFF93C5FD).copy(alpha = 0.14f),
                 radius = orbitRadiusPx * 1.07f,
                 center = orbitCenter,
                 style = Stroke(width = 1.dp.toPx())
@@ -261,26 +221,25 @@ fun AnimatedCosmicBackdrop(
                 val sy = orbitCenter.y + (sin(satRad) * orbitRadiusPx).toFloat()
                 val satPos = Offset(sx, sy)
                 drawCircle(
-                    color = Color(0xFF7DD3FC).copy(alpha = 0.30f),
+                    color = Color(0xFF4ADE80).copy(alpha = 0.34f),
                     radius = 7.dp.toPx(),
                     center = satPos
                 )
                 drawCircle(
-                    color = Color(0xFFE0F2FE).copy(alpha = 0.90f),
+                    color = Color(0xFFE0F2FE).copy(alpha = 0.92f),
                     radius = 2.6.dp.toPx(),
                     center = satPos
                 )
             }
         }
 
-        // Layer 3: Slowly rotating Earth globe centered in orbit + stationary 3D lighting shading
+        // Layer 3: Hardware-accelerated rotating Earth globe centered in orbit + 3D shading
         Box(
             modifier = Modifier
-                .offset {
-                    IntOffset(
-                        x = (centerX - earthRadiusPx).roundToInt(),
-                        y = (centerY - earthRadiusPx).roundToInt()
-                    )
+                .align(Alignment.TopStart)
+                .graphicsLayer {
+                    translationX = centerX - earthRadiusPx
+                    translationY = centerY - earthRadiusPx
                 }
                 .size(earthSize)
                 .clip(CircleShape)
@@ -292,10 +251,10 @@ fun AnimatedCosmicBackdrop(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        rotationZ = earthAngle
+                        compositingStrategy = CompositingStrategy.Offscreen
+                        rotationZ = (elapsedClock.floatValue * (360f / 48f)) % 360f
                     }
             )
-            // Subtle directional sunlight & atmospheric rim so Earth retains 3D depth while rotating
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -304,7 +263,7 @@ fun AnimatedCosmicBackdrop(
                             colors = listOf(
                                 Color(0xFFBAE6FD).copy(alpha = 0.08f),
                                 Color.Transparent,
-                                Color(0xFF020617).copy(alpha = 0.34f)
+                                Color(0xFF020617).copy(alpha = 0.32f)
                             ),
                             center = Offset(earthRadiusPx * 0.65f, earthRadiusPx * 0.55f),
                             radius = earthRadiusPx * 1.45f
@@ -313,25 +272,21 @@ fun AnimatedCosmicBackdrop(
             )
         }
 
-        // Layer 4: Icons revolving in a smooth circular orbit around Earth
+        // Layer 4: Icons revolving in a smooth GPU-accelerated circular orbit around Earth
         orbitingIcons.forEachIndexed { index, asset ->
-            val currentDeg = asset.baseAngleDeg + orbitAngle
-            val rad = currentDeg * (PI / 180.0)
-            val iconCenterX = centerX + (cos(rad) * orbitRadiusPx).toFloat()
-            val iconCenterY = centerY + (sin(rad) * orbitRadiusPx).toFloat()
-            val gentleTilt = sin(((orbitAngle + index * 120f) * PI / 180.0)).toFloat() * 5f
-
             Box(
                 modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            x = (iconCenterX - iconHalfPx).roundToInt(),
-                            y = (iconCenterY - iconHalfPx).roundToInt()
-                        )
-                    }
+                    .align(Alignment.TopStart)
                     .size(iconSize)
                     .graphicsLayer {
-                        rotationZ = gentleTilt
+                        val orbitAngle = (elapsedClock.floatValue * (360f / 24f)) % 360f
+                        val currentDeg = asset.baseAngleDeg + orbitAngle
+                        val rad = currentDeg * (PI / 180.0)
+                        val iconCenterX = centerX + (cos(rad) * orbitRadiusPx).toFloat()
+                        val iconCenterY = centerY + (sin(rad) * orbitRadiusPx).toFloat()
+                        translationX = iconCenterX - iconHalfPx
+                        translationY = iconCenterY - iconHalfPx
+                        rotationZ = sin(((orbitAngle + index * 120f) * PI / 180.0)).toFloat() * 5f
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -341,7 +296,7 @@ fun AnimatedCosmicBackdrop(
                         .background(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    asset.glowColor.copy(alpha = 0.32f),
+                                    asset.glowColor.copy(alpha = 0.36f),
                                     Color.Transparent
                                 )
                             ),
@@ -366,25 +321,21 @@ fun AnimatedCosmicBackdrop(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset {
-                        IntOffset(
-                            x = 0,
-                            y = wordmarkY.roundToInt()
-                        )
-                    }
                     .width((minSide * 0.54f).coerceIn(170.dp, 280.dp))
                     .graphicsLayer {
-                        alpha = 0.78f + 0.14f * twinklePhase
+                        translationY = wordmarkY
+                        val twinklePhase = 0.5f + 0.5f * sin((elapsedClock.floatValue / 4.2f) * 2f * PI).toFloat()
+                        alpha = 0.80f + 0.14f * twinklePhase
                     }
             )
         }
 
-        // Layer 6: Light theme-adaptive contrast scrim so cosmos shines clearly behind glass frames
+        // Layer 6: Ultra-light adaptive scrim so cosmos shines clearly behind transparent glass frames
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Color(0xFF020913).copy(alpha = if (isDark) 0.20f else 0.08f)
+                    Color(0xFF020913).copy(alpha = if (isDark) 0.10f else 0.03f)
                 )
         )
     }

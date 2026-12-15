@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Madar</string>
+    <string name="nav_explore">探索</string>
+    <string name="nav_studio">发布工作室</string>
+    <string name="nav_impact">影响力与收藏</string>
+    <string name="search_placeholder">搜索视频、文章与图片...</string>
+    <string name="share_sheet_title">一键直发，提升全球互动与影响力</string>
+    <string name="share_copied_feedback">文案与标签已复制到剪贴板</string>
+    <string name="share_fallback_note">未安装该平台应用，已打开备选分享方式</string>
+</resources>

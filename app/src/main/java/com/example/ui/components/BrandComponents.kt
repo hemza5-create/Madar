@@ -11,12 +11,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.ScheduleSend
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.ThumbUp
@@ -80,6 +84,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppStrings
@@ -88,12 +93,34 @@ import com.example.model.GlobalLanguage
 import com.example.model.MediaContentItem
 import com.example.model.SocialPlatform
 import com.example.sharing.SocialShareManager
+import com.example.ui.theme.AmberGold
 import com.example.ui.theme.FacebookBlue
 import com.example.ui.theme.InstagramAmber
 import com.example.ui.theme.InstagramRose
 import com.example.ui.theme.TikTokAccent
 import com.example.ui.theme.TikTokInk
 import com.example.ui.theme.TwitterXInk
+
+@Composable
+fun MadarWordmarkLogo(
+    contentDescription: String = "Madar",
+    cornerRadius: Dp = 10.dp,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(cornerRadius),
+        color = Color(0xFF060D18),
+        border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.65f)),
+        modifier = modifier.aspectRatio(701f / 259f)
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.img_madar_wordmark_banner),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,7 +149,7 @@ fun MadarTopHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -134,24 +161,28 @@ fun MadarTopHeader(
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(40.dp)
                         .testTag("top_header_brand_icon")
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_madar_cosmos),
                         contentDescription = title,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(42.dp)
+                        modifier = Modifier.size(40.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    MadarWordmarkLogo(
+                        contentDescription = title,
+                        cornerRadius = 9.dp,
+                        modifier = Modifier
+                            .widthIn(max = 108.dp)
+                            .fillMaxWidth()
+                            .testTag("top_header_wordmark")
                     )
                     Text(
                         text = subtitle,
@@ -162,6 +193,7 @@ fun MadarTopHeader(
                     )
                 }
             }
+            Spacer(modifier = Modifier.width(6.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(
@@ -235,7 +267,7 @@ fun MadarTopHeader(
         ModalBottomSheet(
             onDismissRequest = { showLanguageSheet = false },
             sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
             contentColor = MaterialTheme.colorScheme.onSurface
         ) {
             Column(
@@ -494,6 +526,7 @@ fun DirectShareBottomSheet(
     onDismiss: () -> Unit,
     onShareToPlatform: (SocialPlatform, String) -> Unit,
     onShareViaWebLink: (SocialPlatform, String) -> Unit = { _, _ -> },
+    onQueueBackgroundPublish: (SocialPlatform, String) -> Unit = { _, _ -> },
     onShareSystem: (String) -> Unit,
     onCopyMessage: (String) -> Unit
 ) {
@@ -518,7 +551,7 @@ fun DirectShareBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
@@ -752,6 +785,33 @@ fun DirectShareBottomSheet(
                         "فتح رابط النشر المباشر على ${selectedPlatform.labelAr}"
                     } else {
                         "Open ${selectedPlatform.labelEn} Direct Web Link"
+                    },
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            OutlinedButton(
+                onClick = { onQueueBackgroundPublish(selectedPlatform, captionText) },
+                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("sheet_queue_async_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.ScheduleSend,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (isArabic) {
+                        "جدولة النشر التلقائي بالخلفية (${selectedPlatform.labelAr})"
+                    } else {
+                        "Queue Async Background Publish (${selectedPlatform.labelEn})"
                     },
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold

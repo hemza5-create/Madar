@@ -192,11 +192,11 @@ fun ImpactScreen(
                             modifier = Modifier.size(30.dp)
                         )
                         Text(
-                            text = if (isArabic) "لم تحفظ أي فيديو أو مقال أو صورة بعد" else "No saved videos, items, or photos yet",
+                            text = strings.emptySavedTitle,
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            text = if (isArabic) "اضغط على أيقونة الحفظ في أي بطاقة للرجوع إليها ومشاركتها لاحقًا." else "Tap the bookmark icon on any card to revisit and share it later.",
+                            text = strings.emptySavedBody,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

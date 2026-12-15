@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Madar</string>
+    <string name="nav_explore">استكشاف</string>
+    <string name="nav_studio">استوديو النشر</string>
+    <string name="nav_impact">الأثر والمحفوظات</string>
+    <string name="search_placeholder">ابحث في الفيديوهات والمقالات والصور...</string>
+    <string name="share_sheet_title">نشر مباشر لتعزيز التفاعل العالمي</string>
+    <string name="share_copied_feedback">تم نسخ النص والوسوم لسهولة اللصق</string>
+    <string name="share_fallback_note">تطبيق المنصة غير مثبت؛ تم فتح المشاركة البديلة</string>
+</resources>

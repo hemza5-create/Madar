@@ -119,7 +119,7 @@ fun SubmitContentBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
@@ -137,7 +137,7 @@ fun SubmitContentBottomSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isArabic) "إرسال محتوى جديد إلى مدار" else "Submit New Content to Madar",
+                        text = if (isArabic) "إرسال محتوى جديد إلى Madar" else "Submit New Content to Madar",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold
                     )

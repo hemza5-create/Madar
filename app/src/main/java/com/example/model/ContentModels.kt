@@ -60,16 +60,16 @@ enum class SocialPlatform(
     ),
     INSTAGRAM(
         id = "instagram",
-        labelAr = "إنستجرام",
+        labelAr = "إنستغرام",
         labelFa = "اینستاگرام",
         labelEn = "Instagram",
         packageNames = listOf("com.instagram.android", "com.instagram.lite")
     ),
     TWITTER(
         id = "twitter",
-        labelAr = "تويتر / X",
-        labelFa = "توییتر / X",
-        labelEn = "X / Twitter",
+        labelAr = "إكس (تويتر)",
+        labelFa = "ایکس (توییتر)",
+        labelEn = "X (Twitter)",
         packageNames = listOf("com.twitter.android", "com.twitter.android.lite")
     );
 

@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Madar</string>
+    <string name="nav_explore">Esplora</string>
+    <string name="nav_studio">Studio</string>
+    <string name="nav_impact">Impatto e salvati</string>
+    <string name="search_placeholder">Cerca video, articoli e foto...</string>
+    <string name="share_sheet_title">Pubblica direttamente per crescere nel mondo</string>
+    <string name="share_copied_feedback">Testo e hashtag copiati negli appunti</string>
+    <string name="share_fallback_note">App della piattaforma non installata; aperta condivisione alternativa</string>
+</resources>

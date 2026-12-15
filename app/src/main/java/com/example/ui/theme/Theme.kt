@@ -11,47 +11,47 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private val DarkColorScheme = darkColorScheme(
-    primary = CoralBright,
-    onPrimary = Color(0xFF1F0601),
-    primaryContainer = CoralDarkContainer.copy(alpha = 0.64f),
-    onPrimaryContainer = Color(0xFFFFF2EF),
+    primary = EmeraldBright,
+    onPrimary = Color(0xFF022612),
+    primaryContainer = EmeraldDarkContainer.copy(alpha = 0.52f),
+    onPrimaryContainer = Color(0xFFE6FFF1),
     secondary = TealBright,
     onSecondary = Color(0xFF00231F),
-    secondaryContainer = TealDarkContainer.copy(alpha = 0.64f),
+    secondaryContainer = TealDarkContainer.copy(alpha = 0.52f),
     onSecondaryContainer = Color(0xFFE6FFF9),
     tertiary = AmberGold,
     onTertiary = Color(0xFF1F1300),
-    tertiaryContainer = Color(0xFF4B3200).copy(alpha = 0.68f),
+    tertiaryContainer = Color(0xFF4B3200).copy(alpha = 0.54f),
     onTertiaryContainer = Color(0xFFFFF6D6),
     background = Color.Transparent,
     onBackground = IvoryText,
-    surface = ObsidianSurface.copy(alpha = 0.48f),
+    surface = ObsidianSurface.copy(alpha = 0.34f),
     onSurface = IvoryText,
-    surfaceVariant = ObsidianElevated.copy(alpha = 0.46f),
+    surfaceVariant = ObsidianElevated.copy(alpha = 0.32f),
     onSurfaceVariant = SilverMutedText,
-    outline = Color(0xFF93C5FD).copy(alpha = 0.42f)
+    outline = Color(0xFF7DD3FC).copy(alpha = 0.54f)
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = TerracottaCoral,
+    primary = EmeraldGreen,
     onPrimary = Color.White,
-    primaryContainer = TerracottaContainer.copy(alpha = 0.74f),
-    onPrimaryContainer = Color(0xFF2B0600),
+    primaryContainer = EmeraldContainer.copy(alpha = 0.64f),
+    onPrimaryContainer = Color(0xFF022B16),
     secondary = GlobalTeal,
     onSecondary = Color.White,
-    secondaryContainer = TealContainer.copy(alpha = 0.74f),
+    secondaryContainer = TealContainer.copy(alpha = 0.64f),
     onSecondaryContainer = Color(0xFF011F1B),
     tertiary = DeepMidnightOcean,
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFD6E7F8).copy(alpha = 0.74f),
+    tertiaryContainer = Color(0xFFD6E7F8).copy(alpha = 0.64f),
     onTertiaryContainer = Color(0xFF021221),
     background = Color.Transparent,
     onBackground = IvoryText,
-    surface = PureCardSurface.copy(alpha = 0.62f),
+    surface = PureCardSurface.copy(alpha = 0.54f),
     onSurface = SlateInk,
-    surfaceVariant = WarmSandSurface.copy(alpha = 0.58f),
+    surfaceVariant = WarmSandSurface.copy(alpha = 0.50f),
     onSurfaceVariant = MutedInk,
-    outline = Color.White.copy(alpha = 0.60f)
+    outline = Color.White.copy(alpha = 0.78f)
 )
 
 private val MadarShapes = Shapes(
