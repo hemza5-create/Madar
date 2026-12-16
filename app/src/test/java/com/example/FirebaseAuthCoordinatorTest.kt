@@ -74,4 +74,64 @@ class FirebaseAuthCoordinatorTest {
         assertFalse(signedIn.isNewUser)
         assertEquals(AuthActionMode.SIGN_IN, signedIn.mode)
     }
+
+    @Test
+    fun validateSignUpInputs_rejectsMissingOrInvalidFields() {
+        val emptyName = FirebaseAuthCoordinator.validateSignUpInputs(
+            fullName = " ",
+            email = "user@example.com",
+            password = "password123",
+            confirmPassword = "password123",
+            language = GlobalLanguage.ARABIC
+        )
+        assertEquals(AuthErrorKind.VALIDATION, emptyName?.kind)
+
+        val badEmail = FirebaseAuthCoordinator.validateSignUpInputs(
+            fullName = "Hamza",
+            email = "invalid-email",
+            password = "password123",
+            confirmPassword = "password123",
+            language = GlobalLanguage.ENGLISH
+        )
+        assertEquals(AuthErrorKind.VALIDATION, badEmail?.kind)
+
+        val shortPass = FirebaseAuthCoordinator.validateSignUpInputs(
+            fullName = "Hamza",
+            email = "hamza@example.com",
+            password = "123",
+            confirmPassword = "123",
+            language = GlobalLanguage.ENGLISH
+        )
+        assertEquals(AuthErrorKind.VALIDATION, shortPass?.kind)
+
+        val mismatch = FirebaseAuthCoordinator.validateSignUpInputs(
+            fullName = "Hamza",
+            email = "hamza@example.com",
+            password = "password123",
+            confirmPassword = "password456",
+            language = GlobalLanguage.ARABIC
+        )
+        assertEquals(AuthErrorKind.VALIDATION, mismatch?.kind)
+
+        val valid = FirebaseAuthCoordinator.validateSignUpInputs(
+            fullName = "Hamza",
+            email = "hamza@example.com",
+            password = "password123",
+            confirmPassword = "password123",
+            language = GlobalLanguage.ARABIC
+        )
+        assertEquals(null, valid)
+    }
+
+    @Test
+    fun classifyAuthError_mapsDisabledProviderCleanly() {
+        val state = FirebaseAuthCoordinator.classifyAuthError(
+            exception = IllegalStateException("ERROR_OPERATION_NOT_ALLOWED: sign-in provider is disabled"),
+            mode = AuthActionMode.CREATE_ACCOUNT,
+            language = GlobalLanguage.ARABIC
+        )
+
+        assertEquals(AuthErrorKind.PROVIDER_DISABLED, state.kind)
+        assertTrue(state.message.contains("Google"))
+    }
 }

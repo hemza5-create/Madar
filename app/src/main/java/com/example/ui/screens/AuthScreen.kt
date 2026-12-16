@@ -12,13 +12,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -147,6 +151,7 @@ fun AuthScreen(
     onCycleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
     onAuthSuccess: (AuthFlowUiState.Success?) -> Unit,
+    onOpenCreateAccount: () -> Unit,
     onSkipToHome: () -> Unit
 ) {
     val context = LocalContext.current
@@ -199,6 +204,7 @@ fun AuthScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(20.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -476,7 +482,7 @@ fun AuthScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                         .testTag("google_sign_in_button")
                 ) {
                     if (isAuthenticating && activeMode == AuthActionMode.SIGN_IN) {
@@ -505,45 +511,35 @@ fun AuthScreen(
                     }
                 }
 
-                // Create Account Button -> Bound to FirebaseAuthCoordinator (AuthActionMode.CREATE_ACCOUNT)
+                // Create Account Button -> Navigates directly to dedicated SignUpScreen
                 OutlinedButton(
-                    onClick = { startFirebaseAuthFlow(AuthActionMode.CREATE_ACCOUNT) },
+                    onClick = {
+                        silentCheckJob?.cancel()
+                        silentCheckJob = null
+                        onOpenCreateAccount()
+                    },
                     enabled = !isAuthenticating && authState !is AuthFlowUiState.Success,
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
                     contentPadding = PaddingValues(vertical = 14.dp, horizontal = 20.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                         .testTag("create_account_button")
                 ) {
-                    if (isAuthenticating && activeMode == AuthActionMode.CREATE_ACCOUNT) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            strokeWidth = 2.5.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = strings.authCreatingAccountProgress,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.PersonAdd,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = strings.authCreateAccountButton,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.PersonAdd,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = strings.authCreateAccountButton,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
 
                 // Skip Button -> Navigates directly to Home

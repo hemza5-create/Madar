@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,6 +91,7 @@ import com.example.ui.screens.DetailScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.ImpactScreen
 import com.example.ui.screens.ShareStudioScreen
+import com.example.ui.screens.SignUpScreen
 import com.example.ui.screens.signOutFromMadar
 import com.example.ui.theme.MadarTheme
 import com.google.firebase.Firebase
@@ -104,6 +106,7 @@ import kotlinx.coroutines.launch
 
 private object RootRoutes {
     const val AUTH = "auth"
+    const val SIGN_UP = "signup"
     const val HOME = "home"
 }
 
@@ -211,7 +214,10 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
 
                 NavHost(
                     navController = rootNavController,
-                    startDestination = if (currentUser != null) RootRoutes.HOME else RootRoutes.AUTH
+                    startDestination = if (currentUser != null) RootRoutes.HOME else RootRoutes.AUTH,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(1f)
                 ) {
                     composable(RootRoutes.AUTH) {
                         AuthScreen(
@@ -232,9 +238,28 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                                     launchSingleTop = true
                                 }
                             },
+                            onOpenCreateAccount = {
+                                rootNavController.navigate(RootRoutes.SIGN_UP) {
+                                    launchSingleTop = true
+                                }
+                            },
                             onSkipToHome = {
                                 skippedToHome = true
                                 rootNavController.navigate(RootRoutes.HOME) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        )
+                    }
+
+                    composable(RootRoutes.SIGN_UP) {
+                        SignUpScreen(
+                            language = persisted.language,
+                            onBack = { rootNavController.popBackStack() },
+                            onAuthSuccess = { successState ->
+                                lastAuthSuccess = successState
+                                rootNavController.navigate(RootRoutes.HOME) {
+                                    popUpTo(RootRoutes.AUTH) { inclusive = true }
                                     launchSingleTop = true
                                 }
                             }

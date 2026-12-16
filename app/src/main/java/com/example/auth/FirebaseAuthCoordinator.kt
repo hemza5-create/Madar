@@ -37,9 +37,11 @@ enum class AuthActionMode {
 }
 
 enum class AuthErrorKind {
+    VALIDATION,
     NO_CREDENTIAL,
     NETWORK,
     FIREBASE_AUTH,
+    PROVIDER_DISABLED,
     CONFIGURATION,
     UNKNOWN
 }
@@ -72,6 +74,81 @@ internal tailrec fun Context?.findHostActivity(): Activity? = when (this) {
 
 object FirebaseAuthCoordinator {
     private const val TAG = "FirebaseAuthFlow"
+    private val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
+
+    fun validateSignUpInputs(
+        fullName: String,
+        email: String,
+        password: String,
+        confirmPassword: String,
+        language: GlobalLanguage
+    ): AuthFlowUiState.Error? {
+        val strings = SignUpStrings.of(language)
+        val trimmedName = fullName.trim()
+        val trimmedEmail = email.trim()
+        val message = when {
+            trimmedName.length < 2 -> strings.emptyNameError
+            trimmedEmail.isEmpty() || !EMAIL_REGEX.matches(trimmedEmail) -> strings.invalidEmailError
+            password.length < 6 -> strings.shortPasswordError
+            password != confirmPassword -> strings.passwordMismatchError
+            else -> null
+        } ?: return null
+
+        return AuthFlowUiState.Error(
+            kind = AuthErrorKind.VALIDATION,
+            message = message,
+            mode = AuthActionMode.CREATE_ACCOUNT
+        )
+    }
+
+    suspend fun createAccountWithEmailAndPassword(
+        fullName: String,
+        email: String,
+        password: String,
+        confirmPassword: String,
+        language: GlobalLanguage,
+        auth: FirebaseAuth = Firebase.auth
+    ): AuthFlowUiState {
+        validateSignUpInputs(
+            fullName = fullName,
+            email = email,
+            password = password,
+            confirmPassword = confirmPassword,
+            language = language
+        )?.let { return it }
+
+        val trimmedName = fullName.trim()
+        val trimmedEmail = email.trim()
+
+        return try {
+            val result = auth.createUserWithEmailAndPassword(trimmedEmail, password).await()
+            val user = result.user ?: auth.currentUser
+            if (user != null) {
+                runCatching {
+                    val profile = com.google.firebase.auth.UserProfileChangeRequest.Builder()
+                        .setDisplayName(trimmedName)
+                        .build()
+                    user.updateProfile(profile).await()
+                }
+            }
+            AuthFlowUiState.Success(
+                uid = user?.uid.orEmpty(),
+                displayName = trimmedName.ifBlank { user?.displayName.orEmpty() },
+                email = user?.email ?: trimmedEmail,
+                isNewUser = true,
+                mode = AuthActionMode.CREATE_ACCOUNT
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Firebase email sign-up failed", e)
+            classifyAuthError(
+                exception = e,
+                mode = AuthActionMode.CREATE_ACCOUNT,
+                language = language
+            )
+        }
+    }
 
     suspend fun attemptSilentSignIn(
         context: Context,
@@ -224,22 +301,28 @@ object FirebaseAuthCoordinator {
         mode: AuthActionMode,
         language: GlobalLanguage
     ): AuthFlowUiState.Error {
-        val kind = when (exception) {
-            is NoCredentialException -> AuthErrorKind.NO_CREDENTIAL
-            is GetCredentialProviderConfigurationException -> AuthErrorKind.CONFIGURATION
-            is FirebaseNetworkException -> AuthErrorKind.NETWORK
-            is FirebaseAuthException -> AuthErrorKind.FIREBASE_AUTH
-            is GetCredentialException -> AuthErrorKind.UNKNOWN
+        val firebaseErrorCode = (exception as? FirebaseAuthException)?.errorCode
+        val kind = when {
+            exception is NoCredentialException -> AuthErrorKind.NO_CREDENTIAL
+            exception is GetCredentialProviderConfigurationException -> AuthErrorKind.CONFIGURATION
+            exception is FirebaseNetworkException -> AuthErrorKind.NETWORK
+            firebaseErrorCode == "ERROR_OPERATION_NOT_ALLOWED" -> AuthErrorKind.PROVIDER_DISABLED
+            exception is FirebaseAuthException -> AuthErrorKind.FIREBASE_AUTH
+            exception is GetCredentialException -> AuthErrorKind.UNKNOWN
             else -> {
                 val msg = exception.message.orEmpty().lowercase()
                 when {
-                    "network" in msg || "timeout" in msg || "unable to resolve host" in msg -> AuthErrorKind.NETWORK
-                    "credential" in msg || "no account" in msg -> AuthErrorKind.NO_CREDENTIAL
+                    "operation_not_allowed" in msg || "sign-in provider is disabled" in msg ->
+                        AuthErrorKind.PROVIDER_DISABLED
+                    "network" in msg || "timeout" in msg || "unable to resolve host" in msg ->
+                        AuthErrorKind.NETWORK
+                    "credential" in msg || "no account" in msg ->
+                        AuthErrorKind.NO_CREDENTIAL
                     else -> AuthErrorKind.UNKNOWN
                 }
             }
         }
-        val detail = (exception as? FirebaseAuthException)?.errorCode ?: exception.localizedMessage
+        val detail = firebaseErrorCode ?: exception.localizedMessage
         return AuthFlowUiState.Error(
             kind = kind,
             message = mapLocalizedErrorMessage(kind = kind, rawMessage = detail, language = language),
@@ -255,6 +338,9 @@ object FirebaseAuthCoordinator {
     ): String {
         val isRtl = language.isRtl
         return when (kind) {
+            AuthErrorKind.VALIDATION -> rawMessage?.takeIf { it.isNotBlank() }
+                ?: SignUpStrings.of(language).invalidEmailError
+            AuthErrorKind.PROVIDER_DISABLED -> SignUpStrings.of(language).providerDisabledHint
             AuthErrorKind.NO_CREDENTIAL -> if (isRtl) {
                 "لا يوجد حساب Google متاح على هذا الجهاز حالياً. أضف حساباً أو أعد المحاولة."
             } else {
@@ -271,11 +357,22 @@ object FirebaseAuthCoordinator {
                 "Google Sign-In provider is unavailable on this device. Ensure Google Play Services is enabled."
             }
             AuthErrorKind.FIREBASE_AUTH -> {
-                val codeSuffix = rawMessage?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-                if (isRtl) {
-                    "تعذر إتمام المصادقة في فايربيس$codeSuffix. يرجى المحاولة مرة أخرى."
-                } else {
-                    "Firebase authentication error$codeSuffix. Please try again."
+                when (rawMessage) {
+                    "ERROR_EMAIL_ALREADY_IN_USE" -> if (isRtl) {
+                        "هذا البريد الإلكتروني مسجل مسبقاً. يرجى تسجيل الدخول بدلاً من ذلك."
+                    } else {
+                        "This email address is already registered. Please sign in instead."
+                    }
+                    "ERROR_WEAK_PASSWORD" -> SignUpStrings.of(language).shortPasswordError
+                    "ERROR_INVALID_EMAIL" -> SignUpStrings.of(language).invalidEmailError
+                    else -> {
+                        val codeSuffix = rawMessage?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                        if (isRtl) {
+                            "تعذر إتمام المصادقة في فايربيس$codeSuffix. يرجى المحاولة مرة أخرى."
+                        } else {
+                            "Firebase authentication error$codeSuffix. Please try again."
+                        }
+                    }
                 }
             }
             AuthErrorKind.UNKNOWN -> {
