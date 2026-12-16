@@ -75,6 +75,8 @@ import com.example.data.SubmissionRepository
 import com.example.model.AppStrings
 import com.example.model.GlobalLanguage
 import com.example.model.VideoPlaybackQuality
+import com.example.auth.AuthActionMode
+import com.example.auth.AuthFlowUiState
 import com.example.sharing.SocialShareManager
 import com.example.social.SocialSdkDispatcher
 import com.example.sync.BackgroundSyncScheduler
@@ -180,6 +182,7 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
 
     val rootNavController = rememberNavController()
     var skippedToHome by rememberSaveable { mutableStateOf(false) }
+    var lastAuthSuccess by remember { mutableStateOf<AuthFlowUiState.Success?>(null) }
 
     val systemDark = isSystemInDarkTheme()
     val isDark = persisted.darkTheme ?: systemDark
@@ -222,7 +225,8 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                             onToggleTheme = {
                                 rootScope.launch { prefsRepo.setDarkTheme(!isDark) }
                             },
-                            onAuthSuccess = {
+                            onAuthSuccess = { successState ->
+                                lastAuthSuccess = successState
                                 rootNavController.navigate(RootRoutes.HOME) {
                                     popUpTo(RootRoutes.AUTH) { inclusive = true }
                                     launchSingleTop = true
@@ -267,6 +271,8 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                             MadarApp(
                                 viewModel = viewModel,
                                 isSignedIn = user != null,
+                                initialAuthSuccess = lastAuthSuccess,
+                                onConsumeAuthSuccess = { lastAuthSuccess = null },
                                 onRequestAuthScreen = {
                                     skippedToHome = false
                                     rootNavController.navigate(RootRoutes.AUTH) {
@@ -286,6 +292,8 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
 fun MadarApp(
     viewModel: MadarViewModel,
     isSignedIn: Boolean = true,
+    initialAuthSuccess: AuthFlowUiState.Success? = null,
+    onConsumeAuthSuccess: () -> Unit = {},
     onRequestAuthScreen: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -303,6 +311,21 @@ fun MadarApp(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    LaunchedEffect(initialAuthSuccess?.uid) {
+        val authSuccess = initialAuthSuccess
+        if (authSuccess != null) {
+            val base = if (authSuccess.isNewUser || authSuccess.mode == AuthActionMode.CREATE_ACCOUNT) {
+                strings.authSuccessCreateAccount
+            } else {
+                strings.authSuccessSignIn
+            }
+            val userLabel = authSuccess.displayName.ifBlank { authSuccess.email }
+            val fullMsg = if (userLabel.isNotBlank()) "$base • $userLabel" else base
+            viewModel.showMessage(fullMsg)
+            onConsumeAuthSuccess()
+        }
+    }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
@@ -503,7 +526,9 @@ fun MadarApp(
                                     onOpenSubmitContent = viewModel::openSubmitSheet,
                                     onRefreshGlobalTrends = viewModel::refreshGlobalTrends,
                                     onPublishTrendGlobally = viewModel::publishTrendGlobally,
-                                    onRunGlobalAutoPublishNow = viewModel::runGlobalAutoPublishCycleNow
+                                    onRunGlobalAutoPublishNow = viewModel::runGlobalAutoPublishCycleNow,
+                                    onTogglePreferredTopic = viewModel::togglePreferredTopic,
+                                    onRefreshLiveTrendingApi = viewModel::refreshLiveTrendingContent
                                 )
                             }
 
@@ -541,7 +566,10 @@ fun MadarApp(
                                     onToggleGlobalAutoPublish = viewModel::toggleGlobalAutoPublish,
                                     onSelectGlobalIntervalHours = viewModel::setGlobalAutoPublishIntervalHours,
                                     onUpdateGlobalPlatforms = viewModel::updateGlobalAutoPublishPlatforms,
-                                    onRunGlobalAutoPublishNow = viewModel::runGlobalAutoPublishCycleNow
+                                    onRunGlobalAutoPublishNow = viewModel::runGlobalAutoPublishCycleNow,
+                                    onTogglePushNotifications = viewModel::setPushNotificationsEnabled,
+                                    onSendInstantGlobalAlert = viewModel::sendInstantGlobalAlertNow,
+                                    onNotificationPermissionDenied = viewModel::onNotificationPermissionDenied
                                 )
                             }
 

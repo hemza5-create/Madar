@@ -25,8 +25,12 @@
 # Room local publish queue database
 -keep class com.example.social.queue.** { *; }
 
-# Firebase & Firestore data models
+# Firebase, Notifications & Trending Content DTOs
 -keepclassmembers class com.example.data.** { *; }
+-keep class com.example.notifications.** { *; }
+-keep class com.example.trends.** { *; }
+-keep interface com.example.trends.DevToTrendingApiService { *; }
+-keep interface com.example.trends.HackerNewsApiService { *; }
 -dontwarn com.google.firebase.**
 
 # Official Facebook & TikTok Open SDKs + AndroidX Custom Tabs

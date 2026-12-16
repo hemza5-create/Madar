@@ -109,6 +109,9 @@ fun ShareStudioScreen(
     onSelectGlobalIntervalHours: (Int) -> Unit = {},
     onUpdateGlobalPlatforms: (Set<SocialPlatform>) -> Unit = {},
     onRunGlobalAutoPublishNow: () -> Unit = {},
+    onTogglePushNotifications: (Boolean) -> Unit = {},
+    onSendInstantGlobalAlert: () -> Unit = {},
+    onNotificationPermissionDenied: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isArabic = uiState.isArabic
@@ -602,7 +605,12 @@ fun ShareStudioScreen(
                 onToggleGlobalAutoPublish = onToggleGlobalAutoPublish,
                 onSelectGlobalIntervalHours = onSelectGlobalIntervalHours,
                 onUpdateGlobalPlatforms = onUpdateGlobalPlatforms,
-                onRunGlobalAutoPublishNow = onRunGlobalAutoPublishNow
+                onRunGlobalAutoPublishNow = onRunGlobalAutoPublishNow,
+                pushNotificationsEnabled = uiState.persisted.pushNotificationsEnabled,
+                hasFcmToken = uiState.persisted.fcmToken.isNotBlank(),
+                onTogglePushNotifications = onTogglePushNotifications,
+                onSendInstantGlobalAlert = onSendInstantGlobalAlert,
+                onNotificationPermissionDenied = onNotificationPermissionDenied
             )
 
             Spacer(modifier = Modifier.height(20.dp))

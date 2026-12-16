@@ -141,7 +141,9 @@ data class MediaContentItem(
     val pollOptions: List<MultilingualText> = emptyList(),
     val pollBaseVotes: List<Int> = emptyList(),
     val isFeatured: Boolean = false,
-    val isUserSubmitted: Boolean = false
+    val isUserSubmitted: Boolean = false,
+    val isLiveTrending: Boolean = false,
+    val externalSourceUrl: String? = null
 )
 
 data class ShareRecord(

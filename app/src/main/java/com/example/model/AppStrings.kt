@@ -63,7 +63,24 @@ data class LocalizedUiStrings(
     val trendsPublishGlobalLabel: String,
     val globalAutoPublishTitle: String,
     val globalAutoPublishSubtitle: String,
-    val globalAutoPublishRunNow: String
+    val globalAutoPublishRunNow: String,
+    val recommendationsTitle: String,
+    val recommendationsSubtitle: String,
+    val interestsLabel: String,
+    val liveApiBadge: String,
+    val notificationsTitle: String,
+    val notificationsSubtitle: String,
+    val notificationsSendNow: String,
+    val authWelcomeHeading: String,
+    val authSignInButton: String,
+    val authCreateAccountButton: String,
+    val authSkipButton: String,
+    val authSigningInProgress: String,
+    val authCreatingAccountProgress: String,
+    val authSuccessSignIn: String,
+    val authSuccessCreateAccount: String,
+    val authRetryButton: String,
+    val authAddGoogleAccountButton: String
 )
 
 object AppStrings {
@@ -131,7 +148,24 @@ object AppStrings {
             trendsPublishGlobalLabel = "نشر عالمياً",
             globalAutoPublishTitle = "النشر التلقائي العالمي (كل القارات)",
             globalAutoPublishSubtitle = "نشر تلقائي دوري عبر جميع المنصات بالخلفية مع صياغة عالمية",
-            globalAutoPublishRunNow = "تشغيل دورة النشر العالمي الآن"
+            globalAutoPublishRunNow = "تشغيل دورة النشر العالمي الآن",
+            recommendationsTitle = "توصيات ذكية حسب اهتماماتك",
+            recommendationsSubtitle = "محتوى رائج مُرتّب خوارزمياً بتفاعلك وبمصادر البيانات الحية",
+            interestsLabel = "اختر اهتماماتك لتخصيص التوصيات:",
+            liveApiBadge = "مباشر API",
+            notificationsTitle = "نظام الإشعارات الفورية العالمية",
+            notificationsSubtitle = "إشعارات لحظية عبر FCM لضمان وصول منشوراتك لجمهور عالمي واسع",
+            notificationsSendNow = "إرسال إشعار بث عالمي فوري",
+            authWelcomeHeading = "مرحباً بك في",
+            authSignInButton = "تسجيل الدخول",
+            authCreateAccountButton = "إنشاء حساب",
+            authSkipButton = "تخطي",
+            authSigningInProgress = "جارٍ تسجيل الدخول عبر فايربيس...",
+            authCreatingAccountProgress = "جارٍ إنشاء حسابك عبر فايربيس...",
+            authSuccessSignIn = "تم تسجيل الدخول في فايربيس بنجاح",
+            authSuccessCreateAccount = "تم إنشاء حسابك في فايربيس بنجاح",
+            authRetryButton = "إعادة المحاولة",
+            authAddGoogleAccountButton = "إضافة حساب Google على الجهاز"
         )
         GlobalLanguage.ENGLISH -> LocalizedUiStrings(
             appName = "Madar",
@@ -196,7 +230,24 @@ object AppStrings {
             trendsPublishGlobalLabel = "Publish Globally",
             globalAutoPublishTitle = "Global Auto-Publish Engine",
             globalAutoPublishSubtitle = "Scheduled periodic worldwide publishing across all platforms",
-            globalAutoPublishRunNow = "Run Global Auto-Publish Cycle Now"
+            globalAutoPublishRunNow = "Run Global Auto-Publish Cycle Now",
+            recommendationsTitle = "Smart Picks for Your Interests",
+            recommendationsSubtitle = "Algorithmically ranked from your engagement and live trending APIs",
+            interestsLabel = "Select interests to tune recommendations:",
+            liveApiBadge = "LIVE API",
+            notificationsTitle = "Global Instant Push Notifications",
+            notificationsSubtitle = "Real-time FCM broadcasts so your posts reach a wide worldwide audience",
+            notificationsSendNow = "Send Instant Global Alert Now",
+            authWelcomeHeading = "Welcome to",
+            authSignInButton = "Sign In",
+            authCreateAccountButton = "Create Account",
+            authSkipButton = "Skip",
+            authSigningInProgress = "Signing in with Firebase...",
+            authCreatingAccountProgress = "Creating Firebase account...",
+            authSuccessSignIn = "Signed in with Firebase successfully",
+            authSuccessCreateAccount = "Firebase account created successfully",
+            authRetryButton = "Retry",
+            authAddGoogleAccountButton = "Add Google Account on Device"
         )
         GlobalLanguage.FRENCH -> LocalizedUiStrings(
             appName = "Madar",
@@ -261,7 +312,24 @@ object AppStrings {
             trendsPublishGlobalLabel = "Publier partout",
             globalAutoPublishTitle = "Publication automatique mondiale",
             globalAutoPublishSubtitle = "Diffusion périodique mondiale sur toutes les plateformes",
-            globalAutoPublishRunNow = "Lancer la publication mondiale maintenant"
+            globalAutoPublishRunNow = "Lancer la publication mondiale maintenant",
+            recommendationsTitle = "Recommandations intelligentes",
+            recommendationsSubtitle = "Classé selon vos centres d'intérêt et les API tendances en direct",
+            interestsLabel = "Choisissez vos centres d'intérêt :",
+            liveApiBadge = "API LIVE",
+            notificationsTitle = "Notifications push mondiales instantanées",
+            notificationsSubtitle = "Diffusions FCM en temps réel pour toucher une audience mondiale",
+            notificationsSendNow = "Envoyer une alerte mondiale instantanée",
+            authWelcomeHeading = "Bienvenue sur",
+            authSignInButton = "Se connecter",
+            authCreateAccountButton = "Créer un compte",
+            authSkipButton = "Ignorer",
+            authSigningInProgress = "Connexion à Firebase...",
+            authCreatingAccountProgress = "Création du compte Firebase...",
+            authSuccessSignIn = "Connecté à Firebase avec succès",
+            authSuccessCreateAccount = "Compte Firebase créé avec succès",
+            authRetryButton = "Réessayer",
+            authAddGoogleAccountButton = "Ajouter un compte Google"
         )
         GlobalLanguage.SPANISH -> LocalizedUiStrings(
             appName = "Madar",
@@ -326,7 +394,24 @@ object AppStrings {
             trendsPublishGlobalLabel = "Publicar global",
             globalAutoPublishTitle = "Publicación automática mundial",
             globalAutoPublishSubtitle = "Publicación periódica automática en todas las plataformas",
-            globalAutoPublishRunNow = "Ejecutar ciclo global ahora"
+            globalAutoPublishRunNow = "Ejecutar ciclo global ahora",
+            recommendationsTitle = "Recomendaciones inteligentes",
+            recommendationsSubtitle = "Ordenado según tus intereses y APIs de tendencias en vivo",
+            interestsLabel = "Elige tus intereses:",
+            liveApiBadge = "API EN VIVO",
+            notificationsTitle = "Notificaciones push globales instantáneas",
+            notificationsSubtitle = "Alertas FCM en tiempo real para alcanzar una audiencia mundial",
+            notificationsSendNow = "Enviar alerta global ahora",
+            authWelcomeHeading = "Te damos la bienvenida a",
+            authSignInButton = "Iniciar sesión",
+            authCreateAccountButton = "Crear cuenta",
+            authSkipButton = "Omitir",
+            authSigningInProgress = "Iniciando sesión en Firebase...",
+            authCreatingAccountProgress = "Creando cuenta en Firebase...",
+            authSuccessSignIn = "Sesión iniciada en Firebase correctamente",
+            authSuccessCreateAccount = "Cuenta de Firebase creada correctamente",
+            authRetryButton = "Reintentar",
+            authAddGoogleAccountButton = "Añadir cuenta de Google"
         )
         GlobalLanguage.RUSSIAN -> LocalizedUiStrings(
             appName = "Madar",
@@ -391,7 +476,24 @@ object AppStrings {
             trendsPublishGlobalLabel = "В мир",
             globalAutoPublishTitle = "Глобальная автопубликация",
             globalAutoPublishSubtitle = "Периодическая автопубликация по всему миру в фоне",
-            globalAutoPublishRunNow = "Запустить глобальную публикацию"
+            globalAutoPublishRunNow = "Запустить глобальную публикацию",
+            recommendationsTitle = "Умные рекомендации",
+            recommendationsSubtitle = "Ранжирование по вашим интересам и живым API трендов",
+            interestsLabel = "Выберите ваши интересы:",
+            liveApiBadge = "LIVE API",
+            notificationsTitle = "Мгновенные глобальные push-уведомления",
+            notificationsSubtitle = "Оповещения FCM в реальном времени для широкой мировой аудитории",
+            notificationsSendNow = "Отправить глобальное уведомление",
+            authWelcomeHeading = "Добро пожаловать в",
+            authSignInButton = "Войти",
+            authCreateAccountButton = "Создать аккаунт",
+            authSkipButton = "Пропустить",
+            authSigningInProgress = "Вход через Firebase...",
+            authCreatingAccountProgress = "Создание аккаунта Firebase...",
+            authSuccessSignIn = "Вход в Firebase выполнен успешно",
+            authSuccessCreateAccount = "Аккаунт Firebase успешно создан",
+            authRetryButton = "Повторить",
+            authAddGoogleAccountButton = "Добавить аккаунт Google"
         )
         GlobalLanguage.CHINESE -> LocalizedUiStrings(
             appName = "Madar",
@@ -456,7 +558,24 @@ object AppStrings {
             trendsPublishGlobalLabel = "全球发布",
             globalAutoPublishTitle = "全球自动发布引擎",
             globalAutoPublishSubtitle = "定时向全球多平台自动分发多语内容",
-            globalAutoPublishRunNow = "立即运行全球自动发布"
+            globalAutoPublishRunNow = "立即运行全球自动发布",
+            recommendationsTitle = "基于兴趣的智能推荐",
+            recommendationsSubtitle = "结合您的互动偏好与实时热门 API 算法排序",
+            interestsLabel = "选择您关注的主题：",
+            liveApiBadge = "实时 API",
+            notificationsTitle = "全球即时推送通知",
+            notificationsSubtitle = "通过 FCM 实时推送，确保您的作品触达全球广大受众",
+            notificationsSendNow = "立即发送全球实时通知",
+            authWelcomeHeading = "欢迎来到",
+            authSignInButton = "登录",
+            authCreateAccountButton = "创建账号",
+            authSkipButton = "跳过",
+            authSigningInProgress = "正在通过 Firebase 登录...",
+            authCreatingAccountProgress = "正在创建 Firebase 账号...",
+            authSuccessSignIn = "已成功登录 Firebase",
+            authSuccessCreateAccount = "已成功创建 Firebase 账号",
+            authRetryButton = "重试",
+            authAddGoogleAccountButton = "在设备上添加 Google 账号"
         )
         GlobalLanguage.PORTUGUESE -> LocalizedUiStrings(
             appName = "Madar",
@@ -521,7 +640,24 @@ object AppStrings {
             trendsPublishGlobalLabel = "Publicar global",
             globalAutoPublishTitle = "Publicação automática global",
             globalAutoPublishSubtitle = "Publicação periódica mundial em todas as plataformas",
-            globalAutoPublishRunNow = "Executar ciclo global agora"
+            globalAutoPublishRunNow = "Executar ciclo global agora",
+            recommendationsTitle = "Recomendações inteligentes",
+            recommendationsSubtitle = "Classificado pelos seus interesses e APIs de tendências ao vivo",
+            interestsLabel = "Selecione seus interesses:",
+            liveApiBadge = "API AO VIVO",
+            notificationsTitle = "Notificações push globais instantâneas",
+            notificationsSubtitle = "Alertas FCM em tempo real para alcançar um amplo público mundial",
+            notificationsSendNow = "Enviar alerta global agora",
+            authWelcomeHeading = "Boas-vindas ao",
+            authSignInButton = "Entrar",
+            authCreateAccountButton = "Criar conta",
+            authSkipButton = "Pular",
+            authSigningInProgress = "Entrando com Firebase...",
+            authCreatingAccountProgress = "Criando conta Firebase...",
+            authSuccessSignIn = "Login no Firebase concluído com sucesso",
+            authSuccessCreateAccount = "Conta Firebase criada com sucesso",
+            authRetryButton = "Tentar novamente",
+            authAddGoogleAccountButton = "Adicionar conta Google"
         )
         GlobalLanguage.HINDI -> LocalizedUiStrings(
             appName = "Madar",
@@ -586,7 +722,24 @@ object AppStrings {
             trendsPublishGlobalLabel = "वैश्विक प्रकाशन",
             globalAutoPublishTitle = "वैश्विक स्वतः-प्रकाशन इंजन",
             globalAutoPublishSubtitle = "सभी प्लेटफ़ॉर्म पर दुनिया भर में नियमित पृष्ठभूमि प्रकाशन",
-            globalAutoPublishRunNow = "अभी वैश्विक प्रकाशन चलाएँ"
+            globalAutoPublishRunNow = "अभी वैश्विक प्रकाशन चलाएँ",
+            recommendationsTitle = "आपकी रुचि के अनुसार स्मार्ट सुझाव",
+            recommendationsSubtitle = "आपकी पसंद और लाइव ट्रेंडिंग API के आधार पर रैंक किया गया",
+            interestsLabel = "सुझावों के लिए अपनी रुचियाँ चुनें:",
+            liveApiBadge = "लाइव API",
+            notificationsTitle = "त्वरित वैश्विक पुश सूचनाएँ",
+            notificationsSubtitle = "व्यापक वैश्विक दर्शकों तक पहुँचने के लिए रीयल-टाइम FCM प्रसारण",
+            notificationsSendNow = "अभी वैश्विक सूचना भेजें",
+            authWelcomeHeading = "आपका स्वागत है",
+            authSignInButton = "साइन इन करें",
+            authCreateAccountButton = "खाता बनाएँ",
+            authSkipButton = "छोड़ें",
+            authSigningInProgress = "Firebase से साइन इन हो रहा है...",
+            authCreatingAccountProgress = "Firebase खाता बनाया जा रहा है...",
+            authSuccessSignIn = "Firebase में सफलतापूर्वक साइन इन हुआ",
+            authSuccessCreateAccount = "Firebase खाता सफलतापूर्वक बन गया",
+            authRetryButton = "पुनः प्रयास करें",
+            authAddGoogleAccountButton = "डिवाइस पर Google खाता जोड़ें"
         )
         GlobalLanguage.INDONESIAN -> LocalizedUiStrings(
             appName = "Madar",
@@ -651,7 +804,24 @@ object AppStrings {
             trendsPublishGlobalLabel = "Terbitkan Global",
             globalAutoPublishTitle = "Publikasi Otomatis Global",
             globalAutoPublishSubtitle = "Publikasi berkala otomatis ke seluruh dunia di latar belakang",
-            globalAutoPublishRunNow = "Jalankan Siklus Global Sekarang"
+            globalAutoPublishRunNow = "Jalankan Siklus Global Sekarang",
+            recommendationsTitle = "Rekomendasi Cerdas Sesuai Minat",
+            recommendationsSubtitle = "Diurutkan secara algoritmik dari minat dan API tren langsung",
+            interestsLabel = "Pilih minat Anda:",
+            liveApiBadge = "API LANGSUNG",
+            notificationsTitle = "Notifikasi Push Global Instan",
+            notificationsSubtitle = "Siaran FCM waktu nyata agar konten menjangkau audiens dunia",
+            notificationsSendNow = "Kirim Peringatan Global Sekarang",
+            authWelcomeHeading = "Selamat datang di",
+            authSignInButton = "Masuk",
+            authCreateAccountButton = "Buat Akun",
+            authSkipButton = "Lewati",
+            authSigningInProgress = "Masuk dengan Firebase...",
+            authCreatingAccountProgress = "Membuat akun Firebase...",
+            authSuccessSignIn = "Berhasil masuk ke Firebase",
+            authSuccessCreateAccount = "Akun Firebase berhasil dibuat",
+            authRetryButton = "Coba Lagi",
+            authAddGoogleAccountButton = "Tambah Akun Google di Perangkat"
         )
         GlobalLanguage.TURKISH -> LocalizedUiStrings(
             appName = "Madar",
@@ -716,7 +886,24 @@ object AppStrings {
             trendsPublishGlobalLabel = "Küresel Yayınla",
             globalAutoPublishTitle = "Küresel Otomatik Yayınlama",
             globalAutoPublishSubtitle = "Tüm platformlarda dünya genelinde zamanlanmış yayınlama",
-            globalAutoPublishRunNow = "Küresel Yayını Şimdi Başlat"
+            globalAutoPublishRunNow = "Küresel Yayını Şimdi Başlat",
+            recommendationsTitle = "İlgi Alanına Göre Akıllı Öneriler",
+            recommendationsSubtitle = "Etkileşimlerinize ve canlı trend API'lerine göre sıralandı",
+            interestsLabel = "Öneriler için ilgi alanlarınızı seçin:",
+            liveApiBadge = "CANLI API",
+            notificationsTitle = "Anlık Küresel Anlık Bildirimler",
+            notificationsSubtitle = "Gönderilerinizin geniş küresel kitlelere ulaşması için FCM bildirimleri",
+            notificationsSendNow = "Şimdi Küresel Bildirim Gönder",
+            authWelcomeHeading = "Hoş geldiniz",
+            authSignInButton = "Giriş Yap",
+            authCreateAccountButton = "Hesap Oluştur",
+            authSkipButton = "Atla",
+            authSigningInProgress = "Firebase ile giriş yapılıyor...",
+            authCreatingAccountProgress = "Firebase hesabı oluşturuluyor...",
+            authSuccessSignIn = "Firebase ile başarıyla giriş yapıldı",
+            authSuccessCreateAccount = "Firebase hesabı başarıyla oluşturuldu",
+            authRetryButton = "Tekrar Dene",
+            authAddGoogleAccountButton = "Cihaza Google Hesabı Ekle"
         )
         GlobalLanguage.GERMAN -> LocalizedUiStrings(
             appName = "Madar",
@@ -781,7 +968,24 @@ object AppStrings {
             trendsPublishGlobalLabel = "Global teilen",
             globalAutoPublishTitle = "Globale Auto-Veröffentlichung",
             globalAutoPublishSubtitle = "Geplante weltweite Veröffentlichung auf allen Plattformen",
-            globalAutoPublishRunNow = "Globalen Zyklus jetzt starten"
+            globalAutoPublishRunNow = "Globalen Zyklus jetzt starten",
+            recommendationsTitle = "Smarte Empfehlungen für dich",
+            recommendationsSubtitle = "Algorithmisch sortiert nach deinen Interessen und Live-Trend-APIs",
+            interestsLabel = "Interessen auswählen:",
+            liveApiBadge = "LIVE API",
+            notificationsTitle = "Sofortige globale Push-Mitteilungen",
+            notificationsSubtitle = "Echtzeit-FCM-Mitteilungen für maximale weltweite Reichweite",
+            notificationsSendNow = "Globale Sofort-Mitteilung senden",
+            authWelcomeHeading = "Willkommen bei",
+            authSignInButton = "Anmelden",
+            authCreateAccountButton = "Konto erstellen",
+            authSkipButton = "Überspringen",
+            authSigningInProgress = "Anmeldung über Firebase...",
+            authCreatingAccountProgress = "Firebase-Konto wird erstellt...",
+            authSuccessSignIn = "Erfolgreich bei Firebase angemeldet",
+            authSuccessCreateAccount = "Firebase-Konto erfolgreich erstellt",
+            authRetryButton = "Erneut versuchen",
+            authAddGoogleAccountButton = "Google-Konto hinzufügen"
         )
         GlobalLanguage.ITALIAN -> LocalizedUiStrings(
             appName = "Madar",
@@ -846,7 +1050,24 @@ object AppStrings {
             trendsPublishGlobalLabel = "Pubblica globale",
             globalAutoPublishTitle = "Pubblicazione automatica globale",
             globalAutoPublishSubtitle = "Pubblicazione periodica mondiale su tutte le piattaforme",
-            globalAutoPublishRunNow = "Avvia ciclo globale ora"
+            globalAutoPublishRunNow = "Avvia ciclo globale ora",
+            recommendationsTitle = "Consigli intelligenti per i tuoi interessi",
+            recommendationsSubtitle = "Classificati per affinità e tramite API delle tendenze live",
+            interestsLabel = "Seleziona i tuoi interessi:",
+            liveApiBadge = "API LIVE",
+            notificationsTitle = "Notifiche push globali istantanee",
+            notificationsSubtitle = "Notifiche FCM in tempo reale per raggiungere un pubblico mondiale",
+            notificationsSendNow = "Invia avviso globale ora",
+            authWelcomeHeading = "Benvenuto su",
+            authSignInButton = "Accedi",
+            authCreateAccountButton = "Crea account",
+            authSkipButton = "Salta",
+            authSigningInProgress = "Accesso con Firebase in corso...",
+            authCreatingAccountProgress = "Creazione account Firebase...",
+            authSuccessSignIn = "Accesso a Firebase riuscito",
+            authSuccessCreateAccount = "Account Firebase creato con successo",
+            authRetryButton = "Riprova",
+            authAddGoogleAccountButton = "Aggiungi account Google"
         )
         GlobalLanguage.PERSIAN -> LocalizedUiStrings(
             appName = "Madar",
@@ -911,7 +1132,24 @@ object AppStrings {
             trendsPublishGlobalLabel = "انتشار جهانی",
             globalAutoPublishTitle = "موتور انتشار خودکار جهانی",
             globalAutoPublishSubtitle = "انتشار دوره‌ای خودکار در تمام شبکه‌های اجتماعی جهان",
-            globalAutoPublishRunNow = "اجرای فوری چرخه انتشار جهانی"
+            globalAutoPublishRunNow = "اجرای فوری چرخه انتشار جهانی",
+            recommendationsTitle = "پیشنهادهای هوشمند بر اساس علایق شما",
+            recommendationsSubtitle = "رتبه‌بندی هوشمند با توجه به تعامل شما و APIهای زنده موضوعات داغ",
+            interestsLabel = "علایق خود را انتخاب کنید:",
+            liveApiBadge = "API زنده",
+            notificationsTitle = "سیستم اعلان‌های فوری جهانی",
+            notificationsSubtitle = "ارسال فوری FCM برای رساندن پست‌ها به مخاطبان گسترده جهانی",
+            notificationsSendNow = "ارسال فوری اعلان جهانی",
+            authWelcomeHeading = "خوش آمدید به",
+            authSignInButton = "ورود",
+            authCreateAccountButton = "ایجاد حساب",
+            authSkipButton = "رد شدن",
+            authSigningInProgress = "در حال ورود با Firebase...",
+            authCreatingAccountProgress = "در حال ساخت حساب Firebase...",
+            authSuccessSignIn = "ورود با موفقیت در Firebase انجام شد",
+            authSuccessCreateAccount = "حساب کاربری Firebase با موفقیت ایجاد شد",
+            authRetryButton = "تلاش مجدد",
+            authAddGoogleAccountButton = "افزودن حساب Google در دستگاه"
         )
     }
 }

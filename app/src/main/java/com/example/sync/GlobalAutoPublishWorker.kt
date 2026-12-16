@@ -17,6 +17,7 @@ import com.example.data.ContentCatalog
 import com.example.data.PreferencesRepository
 import com.example.model.GlobalLanguage
 import com.example.model.SocialPlatform
+import com.example.notifications.GlobalNotificationManager
 import com.example.sharing.SocialShareManager
 import com.example.trends.GlobalCountryTrend
 import com.example.trends.GlobalTrendsRepository
@@ -167,6 +168,15 @@ class GlobalAutoPublishWorker(
             topic = title,
             countriesCount = trends.size
         )
+
+        if (persisted.pushNotificationsEnabled) {
+            GlobalNotificationManager.notifyGlobalPublishDispatched(
+                context = applicationContext,
+                topicTitle = title,
+                platformCount = platforms.size,
+                language = persisted.language
+            )
+        }
 
         Result.success(
             workDataOf(

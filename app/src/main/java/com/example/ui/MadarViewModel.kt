@@ -40,9 +40,13 @@ import com.example.sync.GlobalAutoPublishFormatter
 import com.example.sync.GlobalAutoPublishScheduler
 import com.example.sync.SocialAutomationScheduler
 import com.example.sync.SyncCompletionEvent
+import com.example.notifications.GlobalNotificationManager
+import com.example.recommendations.RecommendedFeedItem
+import com.example.recommendations.SmartRecommendationEngine
 import com.example.trends.GlobalCountryTrend
 import com.example.trends.GlobalTrendsRepository
 import com.example.trends.GlobalTrendsUiState
+import com.example.trends.TrendingContentRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -109,6 +113,9 @@ data class MadarUiState(
     val platformIntegrations: List<PlatformIntegrationStatus> = emptyList(),
     val publishQueue: List<PublishJobEntity> = emptyList(),
     val globalTrendsState: GlobalTrendsUiState = GlobalTrendsUiState.Loading,
+    val recommendedItems: List<RecommendedFeedItem> = emptyList(),
+    val isFetchingTrendingApi: Boolean = false,
+    val liveTrendingCount: Int = 0,
     val snackbarMessage: String? = null
 ) {
     val language: GlobalLanguage get() = persisted.language
@@ -165,15 +172,21 @@ class MadarViewModel(
 
     private val socialLibrary = UnifiedSocialLibrary()
     private val trendsRepo = GlobalTrendsRepository()
+    private val trendingContentRepo = TrendingContentRepository()
     private val _globalTrendsState = MutableStateFlow<GlobalTrendsUiState>(GlobalTrendsUiState.Loading)
+    private val _liveTrendingItems = MutableStateFlow<List<MediaContentItem>>(emptyList())
+    private val _isFetchingTrendingApi = MutableStateFlow(false)
     private val publishQueueFlow = SocialAutomationScheduler.observeQueue(appContext)
 
     private var previewRenderJob: Job? = null
     private var trendsFetchJob: Job? = null
+    private var liveContentFetchJob: Job? = null
+    private var lastRecordedSearchKeyword = ""
 
     init {
         refreshStudioSourcePreview()
         refreshGlobalTrends()
+        refreshLiveTrendingContent()
 
         viewModelScope.launch {
             prefsRepo.userState
@@ -194,6 +207,24 @@ class MadarViewModel(
                         enabled = enabled,
                         intervalHours = intervalHours
                     )
+                }
+        }
+
+        viewModelScope.launch {
+            prefsRepo.userState
+                .map { Triple(it.pushNotificationsEnabled, it.language, it.preferredTopics) }
+                .distinctUntilChanged()
+                .collect { (enabled, lang, preferredTopics) ->
+                    GlobalNotificationManager.syncGlobalFcmSubscriptions(
+                        enabled = enabled,
+                        language = lang,
+                        preferredTopics = preferredTopics
+                    )
+                    if (enabled) {
+                        GlobalNotificationManager.requestFcmToken { token ->
+                            viewModelScope.launch { prefsRepo.setFcmToken(token) }
+                        }
+                    }
                 }
         }
 
@@ -324,14 +355,18 @@ class MadarViewModel(
 
     private data class AutomationBundle(
         val publishQueue: List<PublishJobEntity>,
-        val trendsState: GlobalTrendsUiState
+        val trendsState: GlobalTrendsUiState,
+        val liveTrendingItems: List<MediaContentItem>,
+        val isFetchingTrendingApi: Boolean
     )
 
     private val automationBundleFlow = combine(
         publishQueueFlow,
-        _globalTrendsState
-    ) { publishQueue, trendsState ->
-        AutomationBundle(publishQueue, trendsState)
+        _globalTrendsState,
+        _liveTrendingItems,
+        _isFetchingTrendingApi
+    ) { publishQueue, trendsState, liveTrendingItems, isFetchingTrendingApi ->
+        AutomationBundle(publishQueue, trendsState, liveTrendingItems, isFetchingTrendingApi)
     }
 
     val uiState: StateFlow<MadarUiState> = combine(
@@ -362,7 +397,17 @@ class MadarViewModel(
             null
         }
 
-        val combinedItems = userSubmissions + ContentCatalog.items
+        val combinedItems = userSubmissions + automation.liveTrendingItems + ContentCatalog.items
+        val liveTrendTopics = (automation.trendsState as? GlobalTrendsUiState.Loaded)
+            ?.trends
+            ?.map { it.topTopic }
+            .orEmpty()
+        val recommendedItems = SmartRecommendationEngine.recommendItems(
+            allItems = combinedItems,
+            persisted = persisted,
+            activeSearchQuery = filters.query,
+            liveTrendTopics = liveTrendTopics
+        )
 
         val remoteEpochMillis = remoteSyncRecord?.updatedAt?.toDate()?.time ?: 0L
         val workerEpochMillis = workerSync.workerCompletion?.timestampMillis ?: 0L
@@ -419,6 +464,9 @@ class MadarViewModel(
             platformIntegrations = socialLibrary.getIntegrationStatuses(),
             publishQueue = publishQueue,
             globalTrendsState = automation.trendsState,
+            recommendedItems = recommendedItems,
+            isFetchingTrendingApi = automation.isFetchingTrendingApi,
+            liveTrendingCount = automation.liveTrendingItems.size,
             snackbarMessage = composer.snackbar
         )
     }.stateIn(
@@ -590,6 +638,49 @@ class MadarViewModel(
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
+        val cleaned = query.trim()
+        if (cleaned.length >= 3 && !cleaned.equals(lastRecordedSearchKeyword, ignoreCase = true)) {
+            lastRecordedSearchKeyword = cleaned
+            viewModelScope.launch { prefsRepo.recordSearchKeyword(cleaned) }
+        }
+    }
+
+    fun togglePreferredTopic(category: TopicCategory) {
+        viewModelScope.launch {
+            prefsRepo.togglePreferredTopic(category)
+        }
+    }
+
+    fun refreshLiveTrendingContent() {
+        liveContentFetchJob?.cancel()
+        liveContentFetchJob = viewModelScope.launch {
+            _isFetchingTrendingApi.value = true
+            val result = trendingContentRepo.fetchLiveTrendingContent()
+            if (result.isSuccess) {
+                val liveItems = result.getOrDefault(emptyList())
+                _liveTrendingItems.value = liveItems
+                val current = uiState.value
+                if (current.persisted.pushNotificationsEnabled) {
+                    val liveTrendTopics = (current.globalTrendsState as? GlobalTrendsUiState.Loaded)
+                        ?.trends?.map { it.topTopic }.orEmpty()
+                    val topRec = SmartRecommendationEngine.recommendItems(
+                        allItems = liveItems,
+                        persisted = current.persisted,
+                        liveTrendTopics = liveTrendTopics,
+                        maxResults = 1
+                    ).firstOrNull()
+                    if (topRec != null && current.persisted.preferredTopics.isNotEmpty()) {
+                        GlobalNotificationManager.notifySmartRecommendationMatch(
+                            context = appContext,
+                            headline = topRec.item.title.get(current.language),
+                            matchPercent = topRec.matchScorePercent,
+                            language = current.language
+                        )
+                    }
+                }
+            }
+            _isFetchingTrendingApi.value = false
+        }
     }
 
     fun toggleLike(itemId: String) {
@@ -877,7 +968,7 @@ class MadarViewModel(
             val uri = kotlinx.coroutines.withContext(Dispatchers.IO) {
                 SocialShareManager.exportDrawableToUri(appContext, item.imageRes, item.id)
             }
-            val storyUrl = "https://madar.global/story/${item.id}"
+            val storyUrl = item.externalSourceUrl ?: "https://madar.global/story/${item.id}"
             val outcome = socialLibrary.dispatchInteractive(
                 context = hostContext,
                 request = SocialPublishRequest(
@@ -903,7 +994,7 @@ class MadarViewModel(
             val uri = kotlinx.coroutines.withContext(Dispatchers.IO) {
                 SocialShareManager.exportDrawableToUri(appContext, item.imageRes, item.id)
             }
-            val storyUrl = "https://madar.global/story/${item.id}"
+            val storyUrl = item.externalSourceUrl ?: "https://madar.global/story/${item.id}"
             SocialAutomationScheduler.enqueuePublishJob(
                 context = appContext,
                 platform = platform,
@@ -926,7 +1017,7 @@ class MadarViewModel(
         platform: SocialPlatform,
         customCaption: String
     ) {
-        val storyUrl = "https://madar.global/story/${item.id}"
+        val storyUrl = item.externalSourceUrl ?: "https://madar.global/story/${item.id}"
         val opened = SocialShareManager.launchDirectWebShare(
             context = appContext,
             platform = platform,
@@ -1191,6 +1282,56 @@ class MadarViewModel(
             } else {
                 "Scheduled global publish for \"${trend.topTopic}\" across ${platforms.size} platforms"
             }
+        }
+    }
+
+    fun setPushNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setPushNotificationsEnabled(enabled)
+            val state = uiState.value
+            val isArabic = state.isArabic
+            GlobalNotificationManager.syncGlobalFcmSubscriptions(
+                enabled = enabled,
+                language = state.language,
+                preferredTopics = state.persisted.preferredTopics
+            )
+            if (enabled) {
+                GlobalNotificationManager.requestFcmToken { token ->
+                    viewModelScope.launch { prefsRepo.setFcmToken(token) }
+                }
+            }
+            _snackbarMessage.value = if (enabled) {
+                if (isArabic) "تم تفعيل الإشعارات الفورية للوصول العالمي" else "Instant global push notifications enabled"
+            } else {
+                if (isArabic) "تم إيقاف الإشعارات الفورية مؤقتاً" else "Global push notifications paused"
+            }
+        }
+    }
+
+    fun sendInstantGlobalAlertNow() {
+        val state = uiState.value
+        val isArabic = state.isArabic
+        val topItemTitle = state.recommendedItems.firstOrNull()?.item?.title?.get(state.language)
+            ?: if (isArabic) "محتوى عالمي مميز عبر Madar" else "Featured Global Story on Madar"
+        val posted = GlobalNotificationManager.notifyGlobalPublishDispatched(
+            context = appContext,
+            topicTitle = topItemTitle,
+            platformCount = state.persisted.globalAutoPublishPlatforms.size.coerceAtLeast(1),
+            language = state.language
+        )
+        _snackbarMessage.value = if (posted) {
+            if (isArabic) "تم إرسال إشعار بث عالمي فوري بنجاح" else "Instant global broadcast notification dispatched"
+        } else {
+            if (isArabic) "يرجى منح إذن الإشعارات من النظام لعرض التنبيه" else "Please allow system notifications to display alerts"
+        }
+    }
+
+    fun onNotificationPermissionDenied() {
+        val isArabic = uiState.value.isArabic
+        _snackbarMessage.value = if (isArabic) {
+            "تم رفض إذن الإشعارات. يمكنك تفعيله من إعدادات التطبيق."
+        } else {
+            "Notification permission denied. You can enable it in Android settings."
         }
     }
 

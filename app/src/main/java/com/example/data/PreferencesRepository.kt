@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.GlobalLanguage
 import com.example.model.SocialPlatform
+import com.example.model.TopicCategory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -35,7 +36,11 @@ data class PersistedUserState(
     val globalAutoPublishPlatforms: Set<SocialPlatform> = SocialPlatform.entries.toSet(),
     val lastGlobalPublishEpochMillis: Long = 0L,
     val lastGlobalPublishTopic: String = "",
-    val lastGlobalPublishCountriesCount: Int = 0
+    val lastGlobalPublishCountriesCount: Int = 0,
+    val preferredTopics: Set<TopicCategory> = emptySet(),
+    val recentSearchKeywords: List<String> = emptyList(),
+    val pushNotificationsEnabled: Boolean = true,
+    val fcmToken: String = ""
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -59,6 +64,10 @@ class PreferencesRepository(private val context: Context) {
         val LAST_GLOBAL_PUBLISH_EPOCH_MS = longPreferencesKey("last_global_publish_epoch_ms")
         val LAST_GLOBAL_PUBLISH_TOPIC = stringPreferencesKey("last_global_publish_topic")
         val LAST_GLOBAL_PUBLISH_COUNTRIES = intPreferencesKey("last_global_publish_countries")
+        val PREFERRED_TOPICS = stringSetPreferencesKey("preferred_topics")
+        val RECENT_SEARCH_KEYWORDS = stringPreferencesKey("recent_search_keywords")
+        val PUSH_NOTIFICATIONS_ENABLED = booleanPreferencesKey("push_notifications_enabled")
+        val FCM_TOKEN = stringPreferencesKey("fcm_token")
         fun shareCount(platform: SocialPlatform) = intPreferencesKey("shares_${platform.id}")
     }
 
@@ -92,6 +101,17 @@ class PreferencesRepository(private val context: Context) {
             }.toSet().ifEmpty { SocialPlatform.entries.toSet() }
         }
 
+        val savedTopics = (prefs[Keys.PREFERRED_TOPICS] ?: emptySet())
+            .mapNotNull { name ->
+                TopicCategory.entries.firstOrNull { it.name == name && it != TopicCategory.ALL }
+            }
+            .toSet()
+
+        val recentKeywords = (prefs[Keys.RECENT_SEARCH_KEYWORDS] ?: "")
+            .split("||")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
         PersistedUserState(
             likedIds = prefs[Keys.LIKED_IDS] ?: emptySet(),
             savedIds = prefs[Keys.SAVED_IDS] ?: emptySet(),
@@ -110,7 +130,11 @@ class PreferencesRepository(private val context: Context) {
             globalAutoPublishPlatforms = globalPlatforms,
             lastGlobalPublishEpochMillis = prefs[Keys.LAST_GLOBAL_PUBLISH_EPOCH_MS] ?: 0L,
             lastGlobalPublishTopic = prefs[Keys.LAST_GLOBAL_PUBLISH_TOPIC] ?: "",
-            lastGlobalPublishCountriesCount = prefs[Keys.LAST_GLOBAL_PUBLISH_COUNTRIES] ?: 0
+            lastGlobalPublishCountriesCount = prefs[Keys.LAST_GLOBAL_PUBLISH_COUNTRIES] ?: 0,
+            preferredTopics = savedTopics,
+            recentSearchKeywords = recentKeywords,
+            pushNotificationsEnabled = prefs[Keys.PUSH_NOTIFICATIONS_ENABLED] ?: true,
+            fcmToken = prefs[Keys.FCM_TOKEN] ?: ""
         )
     }
 
@@ -213,6 +237,42 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.LAST_GLOBAL_PUBLISH_EPOCH_MS] = epochMillis
             prefs[Keys.LAST_GLOBAL_PUBLISH_TOPIC] = topic
             prefs[Keys.LAST_GLOBAL_PUBLISH_COUNTRIES] = countriesCount
+        }
+    }
+
+    suspend fun togglePreferredTopic(topic: TopicCategory) {
+        if (topic == TopicCategory.ALL) return
+        context.madarDataStore.edit { prefs ->
+            val current = prefs[Keys.PREFERRED_TOPICS]?.toMutableSet() ?: mutableSetOf()
+            if (!current.add(topic.name)) {
+                current.remove(topic.name)
+            }
+            prefs[Keys.PREFERRED_TOPICS] = current
+        }
+    }
+
+    suspend fun recordSearchKeyword(keyword: String) {
+        val clean = keyword.trim()
+        if (clean.length < 2) return
+        context.madarDataStore.edit { prefs ->
+            val existing = (prefs[Keys.RECENT_SEARCH_KEYWORDS] ?: "")
+                .split("||")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals(clean, ignoreCase = true) }
+            val updated = (listOf(clean) + existing).take(8)
+            prefs[Keys.RECENT_SEARCH_KEYWORDS] = updated.joinToString("||")
+        }
+    }
+
+    suspend fun setPushNotificationsEnabled(enabled: Boolean) {
+        context.madarDataStore.edit { prefs ->
+            prefs[Keys.PUSH_NOTIFICATIONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setFcmToken(token: String) {
+        context.madarDataStore.edit { prefs ->
+            prefs[Keys.FCM_TOKEN] = token
         }
     }
 }

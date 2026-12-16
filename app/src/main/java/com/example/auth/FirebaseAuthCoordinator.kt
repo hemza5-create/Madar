@@ -1,0 +1,303 @@
+package com.example.auth
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.provider.Settings
+import android.util.Log
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.NoCredentialException
+import com.example.R
+import com.example.model.GlobalLanguage
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.AuthCredential
+import com.google.firebase.auth.AuthResult
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
+
+enum class AuthActionMode {
+    SIGN_IN,
+    CREATE_ACCOUNT
+}
+
+enum class AuthErrorKind {
+    NO_CREDENTIAL,
+    NETWORK,
+    FIREBASE_AUTH,
+    CONFIGURATION,
+    UNKNOWN
+}
+
+sealed interface AuthFlowUiState {
+    data object Idle : AuthFlowUiState
+    data object CheckingSilentSession : AuthFlowUiState
+    data class Authenticating(val mode: AuthActionMode) : AuthFlowUiState
+    data class Success(
+        val uid: String,
+        val displayName: String,
+        val email: String,
+        val isNewUser: Boolean,
+        val mode: AuthActionMode
+    ) : AuthFlowUiState
+
+    data class Error(
+        val kind: AuthErrorKind,
+        val message: String,
+        val mode: AuthActionMode,
+        val canAddDeviceAccount: Boolean = false
+    ) : AuthFlowUiState
+}
+
+internal tailrec fun Context?.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
+}
+
+object FirebaseAuthCoordinator {
+    private const val TAG = "FirebaseAuthFlow"
+
+    suspend fun attemptSilentSignIn(
+        context: Context,
+        credentialManager: CredentialManager,
+        auth: FirebaseAuth = Firebase.auth
+    ): AuthFlowUiState {
+        val existingUser = auth.currentUser
+        if (existingUser != null) {
+            return AuthFlowUiState.Success(
+                uid = existingUser.uid,
+                displayName = existingUser.displayName.orEmpty(),
+                email = existingUser.email.orEmpty(),
+                isNewUser = false,
+                mode = AuthActionMode.SIGN_IN
+            )
+        }
+
+        val activity = context.findHostActivity() ?: return AuthFlowUiState.Idle
+        val clientId = runCatching { context.getString(R.string.default_web_client_id) }.getOrNull()
+            ?: return AuthFlowUiState.Idle
+
+        val googleIdOption = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(true)
+            .setServerClientId(clientId)
+            .setAutoSelectEnabled(true)
+            .build()
+
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+
+        return try {
+            val response = credentialManager.getCredential(activity, request)
+            val cred = response.credential
+            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val idToken = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                completeFirebaseSignIn(
+                    credential = GoogleAuthProvider.getCredential(idToken, null),
+                    mode = AuthActionMode.SIGN_IN,
+                    auth = auth
+                )
+            } else {
+                AuthFlowUiState.Idle
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            AuthFlowUiState.Idle
+        }
+    }
+
+    suspend fun authenticateWithGoogle(
+        context: Context,
+        credentialManager: CredentialManager,
+        mode: AuthActionMode,
+        language: GlobalLanguage,
+        auth: FirebaseAuth = Firebase.auth
+    ): AuthFlowUiState {
+        val activity = context.findHostActivity()
+            ?: return AuthFlowUiState.Error(
+                kind = AuthErrorKind.CONFIGURATION,
+                message = mapLocalizedErrorMessage(
+                    kind = AuthErrorKind.CONFIGURATION,
+                    rawMessage = "Activity context unavailable",
+                    language = language
+                ),
+                mode = mode
+            )
+
+        val clientId = runCatching { context.getString(R.string.default_web_client_id) }.getOrNull()
+        if (clientId.isNullOrBlank()) {
+            return AuthFlowUiState.Error(
+                kind = AuthErrorKind.CONFIGURATION,
+                message = mapLocalizedErrorMessage(
+                    kind = AuthErrorKind.CONFIGURATION,
+                    rawMessage = "default_web_client_id missing",
+                    language = language
+                ),
+                mode = mode
+            )
+        }
+
+        // For account creation / new account onboarding, clear stale credential selection
+        // so the user can choose or create a fresh Google account cleanly.
+        if (mode == AuthActionMode.CREATE_ACCOUNT) {
+            runCatching {
+                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+            }
+        }
+
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(signInOption)
+            .build()
+
+        return try {
+            val cred = credentialManager.getCredential(activity, request).credential
+            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val idToken = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                completeFirebaseSignIn(
+                    credential = GoogleAuthProvider.getCredential(idToken, null),
+                    mode = mode,
+                    auth = auth
+                )
+            } else {
+                AuthFlowUiState.Error(
+                    kind = AuthErrorKind.CONFIGURATION,
+                    message = mapLocalizedErrorMessage(
+                        kind = AuthErrorKind.CONFIGURATION,
+                        rawMessage = "Unexpected credential type",
+                        language = language
+                    ),
+                    mode = mode
+                )
+            }
+        } catch (e: GetCredentialCancellationException) {
+            Log.w(TAG, "Auth flow cancelled by user or dismissed (${mode.name}): ${e.message}", e)
+            AuthFlowUiState.Idle
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Firebase Authentication failed (${mode.name})", e)
+            classifyAuthError(exception = e, mode = mode, language = language)
+        }
+    }
+
+    suspend fun completeFirebaseSignIn(
+        credential: AuthCredential,
+        mode: AuthActionMode,
+        auth: FirebaseAuth = Firebase.auth
+    ): AuthFlowUiState.Success {
+        val result: AuthResult = auth.signInWithCredential(credential).await()
+        val user = result.user ?: auth.currentUser
+        val uid = user?.uid.orEmpty()
+        val name = user?.displayName?.takeIf { it.isNotBlank() }
+            ?: user?.email?.substringBefore("@").orEmpty()
+        val email = user?.email.orEmpty()
+        val isNew = result.additionalUserInfo?.isNewUser == true
+        return AuthFlowUiState.Success(
+            uid = uid,
+            displayName = name,
+            email = email,
+            isNewUser = isNew,
+            mode = mode
+        )
+    }
+
+    fun classifyAuthError(
+        exception: Throwable,
+        mode: AuthActionMode,
+        language: GlobalLanguage
+    ): AuthFlowUiState.Error {
+        val kind = when (exception) {
+            is NoCredentialException -> AuthErrorKind.NO_CREDENTIAL
+            is GetCredentialProviderConfigurationException -> AuthErrorKind.CONFIGURATION
+            is FirebaseNetworkException -> AuthErrorKind.NETWORK
+            is FirebaseAuthException -> AuthErrorKind.FIREBASE_AUTH
+            is GetCredentialException -> AuthErrorKind.UNKNOWN
+            else -> {
+                val msg = exception.message.orEmpty().lowercase()
+                when {
+                    "network" in msg || "timeout" in msg || "unable to resolve host" in msg -> AuthErrorKind.NETWORK
+                    "credential" in msg || "no account" in msg -> AuthErrorKind.NO_CREDENTIAL
+                    else -> AuthErrorKind.UNKNOWN
+                }
+            }
+        }
+        val detail = (exception as? FirebaseAuthException)?.errorCode ?: exception.localizedMessage
+        return AuthFlowUiState.Error(
+            kind = kind,
+            message = mapLocalizedErrorMessage(kind = kind, rawMessage = detail, language = language),
+            mode = mode,
+            canAddDeviceAccount = kind == AuthErrorKind.NO_CREDENTIAL
+        )
+    }
+
+    fun mapLocalizedErrorMessage(
+        kind: AuthErrorKind,
+        rawMessage: String?,
+        language: GlobalLanguage
+    ): String {
+        val isRtl = language.isRtl
+        return when (kind) {
+            AuthErrorKind.NO_CREDENTIAL -> if (isRtl) {
+                "لا يوجد حساب Google متاح على هذا الجهاز حالياً. أضف حساباً أو أعد المحاولة."
+            } else {
+                "No Google account is currently available on this device. Add an account or retry."
+            }
+            AuthErrorKind.NETWORK -> if (isRtl) {
+                "تعذر الاتصال بخدمة مصادقة فايربيس. تحقق من اتصالك بالإنترنت ثم أعد المحاولة."
+            } else {
+                "Cannot reach Firebase Authentication. Check your internet connection and retry."
+            }
+            AuthErrorKind.CONFIGURATION -> if (isRtl) {
+                "تعذر تهيئة موفّر تسجيل الدخول عبر Google على هذا الجهاز. تأكد من تحديث خدمات Google Play."
+            } else {
+                "Google Sign-In provider is unavailable on this device. Ensure Google Play Services is enabled."
+            }
+            AuthErrorKind.FIREBASE_AUTH -> {
+                val codeSuffix = rawMessage?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                if (isRtl) {
+                    "تعذر إتمام المصادقة في فايربيس$codeSuffix. يرجى المحاولة مرة أخرى."
+                } else {
+                    "Firebase authentication error$codeSuffix. Please try again."
+                }
+            }
+            AuthErrorKind.UNKNOWN -> {
+                val reason = rawMessage?.takeIf { it.isNotBlank() }
+                if (isRtl) {
+                    reason?.let { "تعذر إتمام العملية: $it" }
+                        ?: "حدث خطأ غير متوقع أثناء المصادقة. يرجى إعادة المحاولة."
+                } else {
+                    reason ?: "Unexpected authentication error occurred. Please retry."
+                }
+            }
+        }
+    }
+
+    fun openAddGoogleAccountSettings(context: Context): Boolean {
+        val intent = Intent(Settings.ACTION_ADD_ACCOUNT).apply {
+            putExtra(Settings.EXTRA_ACCOUNT_TYPES, arrayOf("com.google"))
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+}

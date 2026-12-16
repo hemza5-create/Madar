@@ -1,9 +1,8 @@
 package com.example.ui.screens
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.util.Log
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -24,11 +23,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,8 +41,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,31 +65,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
+import com.example.auth.AuthActionMode
+import com.example.auth.AuthFlowUiState
+import com.example.auth.FirebaseAuthCoordinator
+import com.example.model.AppStrings
 import com.example.model.GlobalLanguage
 import com.example.ui.components.MadarWordmarkLogo
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
-import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-
-private tailrec fun Context?.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
 
 fun attemptAutoSignIn(
     context: Context,
@@ -93,43 +88,10 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
-    if (Firebase.auth.currentUser != null) {
-        onAuthSuccess()
-        return
-    }
-    val activity = context.findActivity() ?: run {
-        onUnauthenticated()
-        return
-    }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onUnauthenticated()
-        return
-    }
-    val googleIdOption = GetGoogleIdOption.Builder()
-        .setFilterByAuthorizedAccounts(true)
-        .setServerClientId(clientId)
-        .setAutoSelectEnabled(true)
-        .build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(googleIdOption)
-        .build()
-
     scope.launch {
-        try {
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
-            } else {
-                onUnauthenticated()
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            onUnauthenticated()
+        when (FirebaseAuthCoordinator.attemptSilentSignIn(context, credentialManager)) {
+            is AuthFlowUiState.Success -> onAuthSuccess()
+            else -> onUnauthenticated()
         }
     }
 }
@@ -140,41 +102,21 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: () -> Unit = {},
+    mode: AuthActionMode = AuthActionMode.SIGN_IN,
+    language: GlobalLanguage = GlobalLanguage.ENGLISH
 ) {
-    val activity = context.findActivity() ?: run {
-        onAuthError("Unable to launch Google Sign-In without an Activity context")
-        return
-    }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
-        return
-    }
-    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(signInOption)
-        .build()
-
     scope.launch {
-        try {
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
-            } else {
-                onAuthError("Unexpected credential type")
-            }
-        } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed")
+        when (val result = FirebaseAuthCoordinator.authenticateWithGoogle(
+            context = context,
+            credentialManager = credentialManager,
+            mode = mode,
+            language = language
+        )) {
+            is AuthFlowUiState.Success -> onAuthSuccess()
+            is AuthFlowUiState.Error -> onAuthError(result.message)
+            AuthFlowUiState.Idle -> onAuthCancelled()
+            else -> onAuthCancelled()
         }
     }
 }
@@ -204,53 +146,55 @@ fun AuthScreen(
     isDark: Boolean,
     onCycleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
-    onAuthSuccess: () -> Unit,
+    onAuthSuccess: (AuthFlowUiState.Success?) -> Unit,
     onSkipToHome: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    var isLoading by remember { mutableStateOf(false) }
-    var isCheckingSilent by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
+    val strings = AppStrings.of(language)
     val isRtl = language.isRtl
 
+    var authState by remember { mutableStateOf<AuthFlowUiState>(AuthFlowUiState.CheckingSilentSession) }
+    var silentCheckJob by remember { mutableStateOf<Job?>(null) }
+
     LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {
-                isCheckingSilent = false
-                onAuthSuccess()
-            },
-            onUnauthenticated = {
-                isCheckingSilent = false
-            },
-            scope = scope
-        )
+        val job = launch {
+            val result = try {
+                FirebaseAuthCoordinator.attemptSilentSignIn(context, credentialManager)
+            } catch (e: CancellationException) {
+                throw e
+            }
+            if (authState is AuthFlowUiState.CheckingSilentSession) {
+                authState = result
+                if (result is AuthFlowUiState.Success) {
+                    onAuthSuccess(result)
+                }
+            }
+        }
+        silentCheckJob = job
     }
 
-    val launchGoogleAuth = {
-        errorMessage = null
-        isLoading = true
-        onGoogleSignInClicked(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {
-                isLoading = false
-                onAuthSuccess()
-            },
-            onAuthError = { msg ->
-                isLoading = false
-                errorMessage = msg
-            },
-            scope = scope,
-            onAuthCancelled = {
-                isLoading = false
+    val startFirebaseAuthFlow: (AuthActionMode) -> Unit = { mode ->
+        silentCheckJob?.cancel()
+        silentCheckJob = null
+        authState = AuthFlowUiState.Authenticating(mode)
+        scope.launch {
+            val outcome = FirebaseAuthCoordinator.authenticateWithGoogle(
+                context = context,
+                credentialManager = credentialManager,
+                mode = mode,
+                language = language
+            )
+            authState = outcome
+            if (outcome is AuthFlowUiState.Success) {
+                onAuthSuccess(outcome)
             }
-        )
+        }
     }
+
+    val isAuthenticating = authState is AuthFlowUiState.Authenticating
+    val activeMode = (authState as? AuthFlowUiState.Authenticating)?.mode
 
     Box(
         modifier = Modifier
@@ -296,7 +240,7 @@ fun AuthScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Language,
-                                contentDescription = "Language",
+                                contentDescription = strings.languageDialogTitle,
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -316,7 +260,7 @@ fun AuthScreen(
                     ) {
                         Icon(
                             imageVector = if (isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                            contentDescription = "Theme",
+                            contentDescription = if (isDark) "Light Theme" else "Dark Theme",
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -344,7 +288,7 @@ fun AuthScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = if (isRtl) "مرحباً بك في" else "Welcome to",
+                        text = strings.authWelcomeHeading,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -392,33 +336,138 @@ fun AuthScreen(
                         AuthFeatureRow(
                             icon = Icons.Filled.VerifiedUser,
                             text = if (isRtl) {
-                                "حفظ آمن لمحتواك وإبداعاتك عبر حساب Google"
+                                "حفظ آمن لمحتواك وإبداعاتك عبر مصادقة فايربيس"
                             } else {
-                                "Secure cloud persistence for your submitted stories"
+                                "Secure cloud persistence via Firebase Authentication"
                             }
                         )
                     }
                 }
 
-                if (errorMessage != null) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = errorMessage!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                AnimatedVisibility(visible = authState is AuthFlowUiState.Success) {
+                    val success = authState as? AuthFlowUiState.Success
+                    if (success != null) {
+                        val successMsg = if (success.isNewUser || success.mode == AuthActionMode.CREATE_ACCOUNT) {
+                            strings.authSuccessCreateAccount
+                        } else {
+                            strings.authSuccessSignIn
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_success_card")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = successMsg,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = successMsg,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    val identity = success.displayName.ifBlank { success.email }
+                                    if (identity.isNotBlank()) {
+                                        Text(
+                                            text = identity,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
-                // Sign In Button
+                AnimatedVisibility(visible = authState is AuthFlowUiState.Error) {
+                    val err = authState as? AuthFlowUiState.Error
+                    if (err != null) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_error_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = err.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { startFirebaseAuthFlow(err.mode) },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("auth_retry_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(strings.authRetryButton)
+                                    }
+
+                                    if (err.canAddDeviceAccount) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                FirebaseAuthCoordinator.openAddGoogleAccountSettings(context)
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("auth_add_account_button")
+                                        ) {
+                                            Text(strings.authAddGoogleAccountButton)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Sign In Button -> Bound to FirebaseAuthCoordinator (AuthActionMode.SIGN_IN)
                 Button(
-                    onClick = launchGoogleAuth,
-                    enabled = !isLoading && !isCheckingSilent,
+                    onClick = { startFirebaseAuthFlow(AuthActionMode.SIGN_IN) },
+                    enabled = !isAuthenticating && authState !is AuthFlowUiState.Success,
                     shape = RoundedCornerShape(16.dp),
                     contentPadding = PaddingValues(vertical = 14.dp, horizontal = 20.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -430,15 +479,15 @@ fun AuthScreen(
                         .height(52.dp)
                         .testTag("google_sign_in_button")
                 ) {
-                    if (isLoading || isCheckingSilent) {
+                    if (isAuthenticating && activeMode == AuthActionMode.SIGN_IN) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                             color = MaterialTheme.colorScheme.onPrimary,
                             strokeWidth = 2.5.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = if (isRtl) "جاري التحقق..." else "Connecting...",
+                            text = strings.authSigningInProgress,
                             style = MaterialTheme.typography.titleSmall
                         )
                     } else {
@@ -449,17 +498,17 @@ fun AuthScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = if (isRtl) "تسجيل الدخول" else "Sign In",
+                            text = strings.authSignInButton,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
 
-                // Create Account Button
-                androidx.compose.material3.OutlinedButton(
-                    onClick = launchGoogleAuth,
-                    enabled = !isLoading && !isCheckingSilent,
+                // Create Account Button -> Bound to FirebaseAuthCoordinator (AuthActionMode.CREATE_ACCOUNT)
+                OutlinedButton(
+                    onClick = { startFirebaseAuthFlow(AuthActionMode.CREATE_ACCOUNT) },
+                    enabled = !isAuthenticating && authState !is AuthFlowUiState.Success,
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
                     contentPadding = PaddingValues(vertical = 14.dp, horizontal = 20.dp),
@@ -468,23 +517,44 @@ fun AuthScreen(
                         .height(52.dp)
                         .testTag("create_account_button")
                 ) {
-                    Text(
-                        text = if (isRtl) "إنشاء حساب" else "Create Account",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    if (isAuthenticating && activeMode == AuthActionMode.CREATE_ACCOUNT) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 2.5.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = strings.authCreatingAccountProgress,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.PersonAdd,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = strings.authCreateAccountButton,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
 
                 // Skip Button -> Navigates directly to Home
-                androidx.compose.material3.TextButton(
+                TextButton(
                     onClick = onSkipToHome,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("skip_to_home_button")
                 ) {
                     Text(
-                        text = if (isRtl) "تخطي" else "Skip",
+                        text = strings.authSkipButton,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.secondary

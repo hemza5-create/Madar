@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +29,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RocketLaunch
@@ -51,10 +57,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.model.AppStrings
 import com.example.model.GlobalLanguage
 import com.example.model.SocialPlatform
@@ -81,12 +89,29 @@ fun SocialAutomationPanel(
     onSelectGlobalIntervalHours: (Int) -> Unit = {},
     onUpdateGlobalPlatforms: (Set<SocialPlatform>) -> Unit = {},
     onRunGlobalAutoPublishNow: () -> Unit = {},
+    pushNotificationsEnabled: Boolean = true,
+    hasFcmToken: Boolean = false,
+    onTogglePushNotifications: (Boolean) -> Unit = {},
+    onSendInstantGlobalAlert: () -> Unit = {},
+    onNotificationPermissionDenied: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isArabic = language == GlobalLanguage.ARABIC
     val strings = AppStrings.of(language)
+    val context = LocalContext.current
     var selectedPlatforms by remember(globalAutoPublishPlatforms) {
         mutableStateOf(globalAutoPublishPlatforms.ifEmpty { SocialPlatform.entries.toSet() })
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onTogglePushNotifications(true)
+        } else {
+            onTogglePushNotifications(false)
+            onNotificationPermissionDenied()
+        }
     }
 
     Card(
@@ -378,6 +403,117 @@ fun SocialAutomationPanel(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = strings.globalAutoPublishRunNow,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            // Instant Global Push Notifications & FCM Broadcast Card
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.48f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("push_notifications_config_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.NotificationsActive,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = strings.notificationsTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = strings.notificationsSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = pushNotificationsEnabled,
+                            onCheckedChange = { requestedEnable ->
+                                if (requestedEnable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        onTogglePushNotifications(true)
+                                    } else {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                } else {
+                                    onTogglePushNotifications(requestedEnable)
+                                }
+                            },
+                            modifier = Modifier.testTag("push_notifications_switch")
+                        )
+                    }
+
+                    Text(
+                        text = if (isArabic) {
+                            val tokenTag = if (hasFcmToken) "FCM Token جاهز" else "جارٍ ربط FCM"
+                            "القنوات المشتركة: madar_global_all + اللغة والاهتمامات • $tokenTag"
+                        } else {
+                            val tokenTag = if (hasFcmToken) "FCM Token Active" else "Syncing FCM"
+                            "Subscribed Topics: madar_global_all + Locale/Interests • $tokenTag"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                ) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                onSendInstantGlobalAlert()
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(vertical = 10.dp, horizontal = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("send_instant_global_alert_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.notificationsSendNow,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold
                         )

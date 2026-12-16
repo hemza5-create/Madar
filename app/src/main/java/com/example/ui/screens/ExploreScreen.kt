@@ -78,6 +78,7 @@ import com.example.ui.components.ContentTypeBadge
 import com.example.ui.components.GlobalTrendsComparisonCard
 import com.example.ui.components.LikeActionPill
 import com.example.ui.components.PlatformQuickButtonsRow
+import com.example.ui.components.SmartRecommendationsSection
 import com.example.ui.components.SyncAndSubmitBanner
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -99,6 +100,8 @@ fun ExploreScreen(
     onRefreshGlobalTrends: () -> Unit = {},
     onPublishTrendGlobally: (GlobalCountryTrend) -> Unit = {},
     onRunGlobalAutoPublishNow: () -> Unit = {},
+    onTogglePreferredTopic: (TopicCategory) -> Unit = {},
+    onRefreshLiveTrendingApi: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val language = uiState.language
@@ -146,7 +149,9 @@ fun ExploreScreen(
                         onOpenSubmitContent = onOpenSubmitContent,
                         onRefreshGlobalTrends = onRefreshGlobalTrends,
                         onPublishTrendGlobally = onPublishTrendGlobally,
-                        onRunGlobalAutoPublishNow = onRunGlobalAutoPublishNow
+                        onRunGlobalAutoPublishNow = onRunGlobalAutoPublishNow,
+                        onTogglePreferredTopic = onTogglePreferredTopic,
+                        onRefreshLiveTrendingApi = onRefreshLiveTrendingApi
                     )
                 }
                 if (items.isEmpty()) {
@@ -193,7 +198,9 @@ fun ExploreScreen(
                         onOpenSubmitContent = onOpenSubmitContent,
                         onRefreshGlobalTrends = onRefreshGlobalTrends,
                         onPublishTrendGlobally = onPublishTrendGlobally,
-                        onRunGlobalAutoPublishNow = onRunGlobalAutoPublishNow
+                        onRunGlobalAutoPublishNow = onRunGlobalAutoPublishNow,
+                        onTogglePreferredTopic = onTogglePreferredTopic,
+                        onRefreshLiveTrendingApi = onRefreshLiveTrendingApi
                     )
                 }
                 if (items.isEmpty()) {
@@ -239,7 +246,9 @@ private fun ExploreFilterHeader(
     onOpenSubmitContent: () -> Unit,
     onRefreshGlobalTrends: () -> Unit,
     onPublishTrendGlobally: (GlobalCountryTrend) -> Unit,
-    onRunGlobalAutoPublishNow: () -> Unit
+    onRunGlobalAutoPublishNow: () -> Unit,
+    onTogglePreferredTopic: (TopicCategory) -> Unit,
+    onRefreshLiveTrendingApi: () -> Unit
 ) {
     val isArabic = uiState.isArabic
     val language = uiState.language
@@ -271,6 +280,18 @@ private fun ExploreFilterHeader(
                 onRefresh = onRefreshGlobalTrends,
                 onPublishTrendGlobally = onPublishTrendGlobally,
                 onRunGlobalAutoPublishNow = onRunGlobalAutoPublishNow
+            )
+
+            SmartRecommendationsSection(
+                recommendations = uiState.recommendedItems,
+                preferredTopics = uiState.persisted.preferredTopics,
+                isFetchingTrendingApi = uiState.isFetchingTrendingApi,
+                liveApiCount = uiState.liveTrendingCount,
+                language = language,
+                onTogglePreferredTopic = onTogglePreferredTopic,
+                onRefreshLiveTrendingApi = onRefreshLiveTrendingApi,
+                onOpenItem = onOpenItem,
+                onShareItem = onOpenShareSheet
             )
         }
 
@@ -607,6 +628,20 @@ private fun MediaFeedCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ContentTypeBadge(type = item.type, language = language)
+                        if (item.isLiveTrending) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primary
+                            ) {
+                                Text(
+                                    text = strings.liveApiBadge,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                         if (item.isUserSubmitted) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
