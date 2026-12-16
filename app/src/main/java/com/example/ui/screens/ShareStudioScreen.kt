@@ -65,10 +65,12 @@ import com.example.model.AppStrings
 import com.example.model.FontLibrary
 import com.example.model.SocialPlatform
 import com.example.social.queue.PublishJobEntity
+import com.example.trends.GlobalCountryTrend
 import com.example.ui.MadarUiState
 import com.example.ui.components.BeforeAfterComparisonStage
 import com.example.ui.components.FontLibraryPickerSheet
 import com.example.ui.components.FontLibraryStudioSection
+import com.example.ui.components.GlobalTrendsComparisonCard
 import com.example.ui.components.ProEnhancerControlPanel
 import com.example.ui.components.SocialAutomationPanel
 import com.example.ui.components.brandColor
@@ -101,6 +103,12 @@ fun ShareStudioScreen(
     onCancelPublishJob: (String) -> Unit = {},
     onClearFinishedPublishJobs: () -> Unit = {},
     onDispatchQueuedJobInteractive: (PublishJobEntity) -> Unit = {},
+    onRefreshGlobalTrends: () -> Unit = {},
+    onPublishTrendGlobally: (GlobalCountryTrend) -> Unit = {},
+    onToggleGlobalAutoPublish: (Boolean) -> Unit = {},
+    onSelectGlobalIntervalHours: (Int) -> Unit = {},
+    onUpdateGlobalPlatforms: (Set<SocialPlatform>) -> Unit = {},
+    onRunGlobalAutoPublishNow: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isArabic = uiState.isArabic
@@ -569,6 +577,14 @@ fun ShareStudioScreen(
                 }
             }
 
+            GlobalTrendsComparisonCard(
+                trendsState = uiState.globalTrendsState,
+                language = language,
+                onRefresh = onRefreshGlobalTrends,
+                onPublishTrendGlobally = onPublishTrendGlobally,
+                onRunGlobalAutoPublishNow = onRunGlobalAutoPublishNow
+            )
+
             SocialAutomationPanel(
                 integrations = uiState.platformIntegrations,
                 publishQueue = uiState.publishQueue,
@@ -577,7 +593,16 @@ fun ShareStudioScreen(
                 onRetryJob = onRetryPublishJob,
                 onCancelJob = onCancelPublishJob,
                 onClearFinished = onClearFinishedPublishJobs,
-                onDispatchInteractiveFallback = onDispatchQueuedJobInteractive
+                onDispatchInteractiveFallback = onDispatchQueuedJobInteractive,
+                globalAutoPublishEnabled = uiState.persisted.globalAutoPublishEnabled,
+                globalAutoPublishIntervalHours = uiState.persisted.globalAutoPublishIntervalHours,
+                globalAutoPublishPlatforms = uiState.persisted.globalAutoPublishPlatforms,
+                lastGlobalPublishTopic = uiState.persisted.lastGlobalPublishTopic,
+                lastGlobalPublishEpochMillis = uiState.persisted.lastGlobalPublishEpochMillis,
+                onToggleGlobalAutoPublish = onToggleGlobalAutoPublish,
+                onSelectGlobalIntervalHours = onSelectGlobalIntervalHours,
+                onUpdateGlobalPlatforms = onUpdateGlobalPlatforms,
+                onRunGlobalAutoPublishNow = onRunGlobalAutoPublishNow
             )
 
             Spacer(modifier = Modifier.height(20.dp))

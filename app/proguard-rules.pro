@@ -29,8 +29,12 @@
 -keepclassmembers class com.example.data.** { *; }
 -dontwarn com.google.firebase.**
 
-# Official Facebook & TikTok Open SDKs
+# Official Facebook & TikTok Open SDKs + AndroidX Custom Tabs
 -keep class com.facebook.** { *; }
+-keepclassmembers class com.facebook.** { *; }
+-keepnames class com.facebook.**
 -dontwarn com.facebook.**
+-keep class androidx.browser.customtabs.** { *; }
+-dontwarn androidx.browser.**
 -keep class com.tiktok.open.sdk.** { *; }
 -dontwarn com.tiktok.open.sdk.**

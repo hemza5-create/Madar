@@ -52,7 +52,18 @@ data class LocalizedUiStrings(
     val syncPaused: String,
     val syncActive: String,
     val automationPanelTitle: String,
-    val automationPanelSubtitle: String
+    val automationPanelSubtitle: String,
+    val trendsTableTitle: String,
+    val trendsTableSubtitle: String,
+    val trendsColCountry: String,
+    val trendsColTopic: String,
+    val trendsColSource: String,
+    val trendsRefreshLabel: String,
+    val trendsLoadingLabel: String,
+    val trendsPublishGlobalLabel: String,
+    val globalAutoPublishTitle: String,
+    val globalAutoPublishSubtitle: String,
+    val globalAutoPublishRunNow: String
 )
 
 object AppStrings {
@@ -109,7 +120,18 @@ object AppStrings {
             syncPaused = "التحديث التلقائي متوقف مؤقتاً",
             syncActive = "خدمة الخلفية نشطة (كل 15 دقيقة)",
             automationPanelTitle = "النظام الموحد للأتمتة والنشر غير المتزامن",
-            automationPanelSubtitle = "تكامل Meta وInstagram وX API v2 وTikTok Open SDK في مهام خلفية"
+            automationPanelSubtitle = "تكامل Meta وInstagram وX API v2 وTikTok Open SDK في مهام خلفية",
+            trendsTableTitle = "جدول مقارنة المواضيع الأكثر بحثاً عالمياً",
+            trendsTableSubtitle = "استخراج مباشر ومصنف حسب كل دولة من مصادر البيانات الحية",
+            trendsColCountry = "الدولة",
+            trendsColTopic = "الموضوع الأكثر بحثاً",
+            trendsColSource = "مصدر البيانات",
+            trendsRefreshLabel = "تحديث مباشر",
+            trendsLoadingLabel = "جارٍ استخراج بيانات البحث الحية لكل دولة...",
+            trendsPublishGlobalLabel = "نشر عالمياً",
+            globalAutoPublishTitle = "النشر التلقائي العالمي (كل القارات)",
+            globalAutoPublishSubtitle = "نشر تلقائي دوري عبر جميع المنصات بالخلفية مع صياغة عالمية",
+            globalAutoPublishRunNow = "تشغيل دورة النشر العالمي الآن"
         )
         GlobalLanguage.ENGLISH -> LocalizedUiStrings(
             appName = "Madar",
@@ -163,7 +185,18 @@ object AppStrings {
             syncPaused = "Auto-refresh paused",
             syncActive = "Background service active (every 15m)",
             automationPanelTitle = "Unified Social SDKs & Async Automation",
-            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 & TikTok SDK on background WorkManager"
+            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 & TikTok SDK on background WorkManager",
+            trendsTableTitle = "Global Most-Searched Topics Comparison",
+            trendsTableSubtitle = "Live country-by-country extraction from verified public trend feeds",
+            trendsColCountry = "Country",
+            trendsColTopic = "Top Searched Topic",
+            trendsColSource = "Data Source",
+            trendsRefreshLabel = "Live Refresh",
+            trendsLoadingLabel = "Fetching live global search trends by country...",
+            trendsPublishGlobalLabel = "Publish Globally",
+            globalAutoPublishTitle = "Global Auto-Publish Engine",
+            globalAutoPublishSubtitle = "Scheduled periodic worldwide publishing across all platforms",
+            globalAutoPublishRunNow = "Run Global Auto-Publish Cycle Now"
         )
         GlobalLanguage.FRENCH -> LocalizedUiStrings(
             appName = "Madar",
@@ -217,7 +250,18 @@ object AppStrings {
             syncPaused = "Actualisation automatique en pause",
             syncActive = "Service en arrière-plan actif (15 min)",
             automationPanelTitle = "SDK sociaux unifiés et automatisation",
-            automationPanelSubtitle = "Meta SDK, Instagram Graph, API X v2 et TikTok SDK en tâche de fond"
+            automationPanelSubtitle = "Meta SDK, Instagram Graph, API X v2 et TikTok SDK en tâche de fond",
+            trendsTableTitle = "Comparatif mondial des sujets les plus recherchés",
+            trendsTableSubtitle = "Extraction en direct par pays depuis les flux publics vérifiés",
+            trendsColCountry = "Pays",
+            trendsColTopic = "Sujet le plus recherché",
+            trendsColSource = "Source des données",
+            trendsRefreshLabel = "Actualiser",
+            trendsLoadingLabel = "Extraction des tendances mondiales en direct...",
+            trendsPublishGlobalLabel = "Publier partout",
+            globalAutoPublishTitle = "Publication automatique mondiale",
+            globalAutoPublishSubtitle = "Diffusion périodique mondiale sur toutes les plateformes",
+            globalAutoPublishRunNow = "Lancer la publication mondiale maintenant"
         )
         GlobalLanguage.SPANISH -> LocalizedUiStrings(
             appName = "Madar",
@@ -271,7 +315,18 @@ object AppStrings {
             syncPaused = "Actualización automática en pausa",
             syncActive = "Servicio en segundo plano activo (15 min)",
             automationPanelTitle = "SDK sociales unificados y automatización",
-            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 y TikTok SDK en segundo plano"
+            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 y TikTok SDK en segundo plano",
+            trendsTableTitle = "Comparativa mundial de lo más buscado",
+            trendsTableSubtitle = "Extracción en vivo por país desde fuentes públicas verificadas",
+            trendsColCountry = "País",
+            trendsColTopic = "Tema más buscado",
+            trendsColSource = "Fuente de datos",
+            trendsRefreshLabel = "Actualizar",
+            trendsLoadingLabel = "Extrayendo tendencias globales en directo...",
+            trendsPublishGlobalLabel = "Publicar global",
+            globalAutoPublishTitle = "Publicación automática mundial",
+            globalAutoPublishSubtitle = "Publicación periódica automática en todas las plataformas",
+            globalAutoPublishRunNow = "Ejecutar ciclo global ahora"
         )
         GlobalLanguage.RUSSIAN -> LocalizedUiStrings(
             appName = "Madar",
@@ -325,7 +380,18 @@ object AppStrings {
             syncPaused = "Автообновление приостановлено",
             syncActive = "Фоновая служба активна (каждые 15 мин)",
             automationPanelTitle = "Единый SDK и фоновая автоматизация",
-            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 и TikTok SDK в фоновом режиме"
+            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 и TikTok SDK в фоновом режиме",
+            trendsTableTitle = "Сравнение самых популярных запросов в мире",
+            trendsTableSubtitle = "Прямое извлечение по странам из открытых источников данных",
+            trendsColCountry = "Страна",
+            trendsColTopic = "Популярный запрос",
+            trendsColSource = "Источник данных",
+            trendsRefreshLabel = "Обновить",
+            trendsLoadingLabel = "Загрузка мировых трендов по странам...",
+            trendsPublishGlobalLabel = "В мир",
+            globalAutoPublishTitle = "Глобальная автопубликация",
+            globalAutoPublishSubtitle = "Периодическая автопубликация по всему миру в фоне",
+            globalAutoPublishRunNow = "Запустить глобальную публикацию"
         )
         GlobalLanguage.CHINESE -> LocalizedUiStrings(
             appName = "Madar",
@@ -379,7 +445,18 @@ object AppStrings {
             syncPaused = "自动刷新已暂停",
             syncActive = "后台服务运行中（每 15 分钟）",
             automationPanelTitle = "统一社交 SDK 与异步自动发布",
-            automationPanelSubtitle = "在后台任务中整合 Meta SDK、Instagram Graph、X API v2 与 TikTok SDK"
+            automationPanelSubtitle = "在后台任务中整合 Meta SDK、Instagram Graph、X API v2 与 TikTok SDK",
+            trendsTableTitle = "全球各国热门搜索主题对比表",
+            trendsTableSubtitle = "按国家实时提取公开搜索趋势与权威数据源",
+            trendsColCountry = "国家/地区",
+            trendsColTopic = "最热门搜索主题",
+            trendsColSource = "数据来源",
+            trendsRefreshLabel = "实时刷新",
+            trendsLoadingLabel = "正在按国家获取全球实时搜索趋势...",
+            trendsPublishGlobalLabel = "全球发布",
+            globalAutoPublishTitle = "全球自动发布引擎",
+            globalAutoPublishSubtitle = "定时向全球多平台自动分发多语内容",
+            globalAutoPublishRunNow = "立即运行全球自动发布"
         )
         GlobalLanguage.PORTUGUESE -> LocalizedUiStrings(
             appName = "Madar",
@@ -433,7 +510,18 @@ object AppStrings {
             syncPaused = "Atualização automática pausada",
             syncActive = "Serviço em segundo plano ativo (15 min)",
             automationPanelTitle = "SDKs sociais unificados e automação",
-            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 e TikTok SDK em segundo plano"
+            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 e TikTok SDK em segundo plano",
+            trendsTableTitle = "Comparação global dos temas mais buscados",
+            trendsTableSubtitle = "Extração ao vivo por país a partir de fontes públicas",
+            trendsColCountry = "País",
+            trendsColTopic = "Tema mais buscado",
+            trendsColSource = "Fonte dos dados",
+            trendsRefreshLabel = "Atualizar",
+            trendsLoadingLabel = "Buscando tendências globais em tempo real...",
+            trendsPublishGlobalLabel = "Publicar global",
+            globalAutoPublishTitle = "Publicação automática global",
+            globalAutoPublishSubtitle = "Publicação periódica mundial em todas as plataformas",
+            globalAutoPublishRunNow = "Executar ciclo global agora"
         )
         GlobalLanguage.HINDI -> LocalizedUiStrings(
             appName = "Madar",
@@ -487,7 +575,18 @@ object AppStrings {
             syncPaused = "स्वतः रीफ़्रेश रोका गया है",
             syncActive = "पृष्ठभूमि सेवा सक्रिय (हर 15 मिनट)",
             automationPanelTitle = "एकीकृत सोशल SDK और स्वचालन",
-            automationPanelSubtitle = "पृष्ठभूमि में Meta SDK, Instagram Graph, X API v2 और TikTok SDK"
+            automationPanelSubtitle = "पृष्ठभूमि में Meta SDK, Instagram Graph, X API v2 और TikTok SDK",
+            trendsTableTitle = "वैश्विक सर्वाधिक खोजे गए विषयों की तुलना तालिका",
+            trendsTableSubtitle = "लाइव सार्वजनिक स्रोतों से देश-वार रीयल-टाइम डेटा",
+            trendsColCountry = "देश",
+            trendsColTopic = "सर्वाधिक खोजा गया विषय",
+            trendsColSource = "डेटा स्रोत",
+            trendsRefreshLabel = "लाइव रीफ़्रेश",
+            trendsLoadingLabel = "देश-वार लाइव वैश्विक खोज रुझान प्राप्त किए जा रहे हैं...",
+            trendsPublishGlobalLabel = "वैश्विक प्रकाशन",
+            globalAutoPublishTitle = "वैश्विक स्वतः-प्रकाशन इंजन",
+            globalAutoPublishSubtitle = "सभी प्लेटफ़ॉर्म पर दुनिया भर में नियमित पृष्ठभूमि प्रकाशन",
+            globalAutoPublishRunNow = "अभी वैश्विक प्रकाशन चलाएँ"
         )
         GlobalLanguage.INDONESIAN -> LocalizedUiStrings(
             appName = "Madar",
@@ -541,7 +640,18 @@ object AppStrings {
             syncPaused = "Pembaruan otomatis dijeda",
             syncActive = "Layanan latar belakang aktif (15 mnt)",
             automationPanelTitle = "SDK Sosial Terpadu & Otomatisasi",
-            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 & TikTok SDK di latar belakang"
+            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 & TikTok SDK di latar belakang",
+            trendsTableTitle = "Tabel Perbandingan Topik Terpopuler Dunia",
+            trendsTableSubtitle = "Ekstraksi langsung per negara dari sumber data publik aktif",
+            trendsColCountry = "Negara",
+            trendsColTopic = "Topik Paling Dicari",
+            trendsColSource = "Sumber Data",
+            trendsRefreshLabel = "Muat Ulang",
+            trendsLoadingLabel = "Mengambil tren pencarian global langsung per negara...",
+            trendsPublishGlobalLabel = "Terbitkan Global",
+            globalAutoPublishTitle = "Publikasi Otomatis Global",
+            globalAutoPublishSubtitle = "Publikasi berkala otomatis ke seluruh dunia di latar belakang",
+            globalAutoPublishRunNow = "Jalankan Siklus Global Sekarang"
         )
         GlobalLanguage.TURKISH -> LocalizedUiStrings(
             appName = "Madar",
@@ -595,7 +705,18 @@ object AppStrings {
             syncPaused = "Otomatik yenileme duraklatıldı",
             syncActive = "Arka plan hizmeti etkin (15 dk)",
             automationPanelTitle = "Birleşik Sosyal SDK'lar ve Otomasyon",
-            automationPanelSubtitle = "Arka planda Meta SDK, Instagram Graph, X API v2 ve TikTok SDK"
+            automationPanelSubtitle = "Arka planda Meta SDK, Instagram Graph, X API v2 ve TikTok SDK",
+            trendsTableTitle = "Küresel En Çok Aranan Konular Karşılaştırması",
+            trendsTableSubtitle = "Canlı genel veri kaynaklarından ülkeye göre anlık çekim",
+            trendsColCountry = "Ülke",
+            trendsColTopic = "En Çok Aranan Konu",
+            trendsColSource = "Veri Kaynağı",
+            trendsRefreshLabel = "Canlı Yenile",
+            trendsLoadingLabel = "Ülkelere göre canlı küresel arama trendleri alınıyor...",
+            trendsPublishGlobalLabel = "Küresel Yayınla",
+            globalAutoPublishTitle = "Küresel Otomatik Yayınlama",
+            globalAutoPublishSubtitle = "Tüm platformlarda dünya genelinde zamanlanmış yayınlama",
+            globalAutoPublishRunNow = "Küresel Yayını Şimdi Başlat"
         )
         GlobalLanguage.GERMAN -> LocalizedUiStrings(
             appName = "Madar",
@@ -649,7 +770,18 @@ object AppStrings {
             syncPaused = "Auto-Aktualisierung pausiert",
             syncActive = "Hintergrunddienst aktiv (alle 15 Min.)",
             automationPanelTitle = "Einheitliche Social-SDKs & Automatisierung",
-            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 & TikTok SDK im Hintergrund"
+            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 & TikTok SDK im Hintergrund",
+            trendsTableTitle = "Weltweiter Vergleich der Top-Suchthemen",
+            trendsTableSubtitle = "Live-Auswertung nach Ländern aus öffentlichen Trend-Quellen",
+            trendsColCountry = "Land",
+            trendsColTopic = "Meistgesuchtes Thema",
+            trendsColSource = "Datenquelle",
+            trendsRefreshLabel = "Live laden",
+            trendsLoadingLabel = "Lade globale Live-Suchtrends nach Ländern...",
+            trendsPublishGlobalLabel = "Global teilen",
+            globalAutoPublishTitle = "Globale Auto-Veröffentlichung",
+            globalAutoPublishSubtitle = "Geplante weltweite Veröffentlichung auf allen Plattformen",
+            globalAutoPublishRunNow = "Globalen Zyklus jetzt starten"
         )
         GlobalLanguage.ITALIAN -> LocalizedUiStrings(
             appName = "Madar",
@@ -703,7 +835,18 @@ object AppStrings {
             syncPaused = "Aggiornamento automatico in pausa",
             syncActive = "Servizio in background attivo (15 min)",
             automationPanelTitle = "SDK social unificati e automazione",
-            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 e TikTok SDK in background"
+            automationPanelSubtitle = "Meta SDK, Instagram Graph, X API v2 e TikTok SDK in background",
+            trendsTableTitle = "Confronto globale dei temi più cercati",
+            trendsTableSubtitle = "Estrazione live per Paese da fonti pubbliche verificate",
+            trendsColCountry = "Paese",
+            trendsColTopic = "Tema più cercato",
+            trendsColSource = "Fonte dati",
+            trendsRefreshLabel = "Aggiorna",
+            trendsLoadingLabel = "Recupero delle tendenze globali live per Paese...",
+            trendsPublishGlobalLabel = "Pubblica globale",
+            globalAutoPublishTitle = "Pubblicazione automatica globale",
+            globalAutoPublishSubtitle = "Pubblicazione periodica mondiale su tutte le piattaforme",
+            globalAutoPublishRunNow = "Avvia ciclo globale ora"
         )
         GlobalLanguage.PERSIAN -> LocalizedUiStrings(
             appName = "Madar",
@@ -757,7 +900,18 @@ object AppStrings {
             syncPaused = "به‌روزرسانی خودکار متوقف است",
             syncActive = "سرویس پس‌زمینه فعال است (هر ۱۵ دقیقه)",
             automationPanelTitle = "مجموعه یکپارچه SDK و انتشار خودکار",
-            automationPanelSubtitle = "اتصال Meta SDK، Instagram Graph، X API v2 و TikTok SDK در پس‌زمینه"
+            automationPanelSubtitle = "اتصال Meta SDK، Instagram Graph، X API v2 و TikTok SDK در پس‌زمینه",
+            trendsTableTitle = "جدول مقایسه موضوعات پربازدید جستجوی جهانی",
+            trendsTableSubtitle = "استخراج زنده بر اساس هر کشور از منابع عمومی معتبر",
+            trendsColCountry = "کشور",
+            trendsColTopic = "پرجستجوترین موضوع",
+            trendsColSource = "منبع داده",
+            trendsRefreshLabel = "به‌روزرسانی زنده",
+            trendsLoadingLabel = "در حال دریافت داده‌های زنده جستجوی جهانی...",
+            trendsPublishGlobalLabel = "انتشار جهانی",
+            globalAutoPublishTitle = "موتور انتشار خودکار جهانی",
+            globalAutoPublishSubtitle = "انتشار دوره‌ای خودکار در تمام شبکه‌های اجتماعی جهان",
+            globalAutoPublishRunNow = "اجرای فوری چرخه انتشار جهانی"
         )
     }
 }

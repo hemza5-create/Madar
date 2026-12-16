@@ -29,7 +29,13 @@ data class PersistedUserState(
     val lastSyncStatus: String = "IDLE",
     val lastSyncSource: String = "periodic_worker",
     val lastSyncedCount: Int = 0,
-    val videoQualityId: String = "AUTO"
+    val videoQualityId: String = "AUTO",
+    val globalAutoPublishEnabled: Boolean = true,
+    val globalAutoPublishIntervalHours: Int = 6,
+    val globalAutoPublishPlatforms: Set<SocialPlatform> = SocialPlatform.entries.toSet(),
+    val lastGlobalPublishEpochMillis: Long = 0L,
+    val lastGlobalPublishTopic: String = "",
+    val lastGlobalPublishCountriesCount: Int = 0
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -47,6 +53,12 @@ class PreferencesRepository(private val context: Context) {
         val LAST_SYNC_SOURCE = stringPreferencesKey("last_sync_source")
         val LAST_SYNC_COUNT = intPreferencesKey("last_sync_count")
         val VIDEO_QUALITY = stringPreferencesKey("video_quality_id")
+        val GLOBAL_AUTO_PUBLISH_ENABLED = booleanPreferencesKey("global_auto_publish_enabled")
+        val GLOBAL_AUTO_PUBLISH_INTERVAL_H = intPreferencesKey("global_auto_publish_interval_h")
+        val GLOBAL_AUTO_PUBLISH_PLATFORMS = stringSetPreferencesKey("global_auto_publish_platforms")
+        val LAST_GLOBAL_PUBLISH_EPOCH_MS = longPreferencesKey("last_global_publish_epoch_ms")
+        val LAST_GLOBAL_PUBLISH_TOPIC = stringPreferencesKey("last_global_publish_topic")
+        val LAST_GLOBAL_PUBLISH_COUNTRIES = intPreferencesKey("last_global_publish_countries")
         fun shareCount(platform: SocialPlatform) = intPreferencesKey("shares_${platform.id}")
     }
 
@@ -71,6 +83,15 @@ class PreferencesRepository(private val context: Context) {
             null
         }
 
+        val savedPlatformIds = prefs[Keys.GLOBAL_AUTO_PUBLISH_PLATFORMS]
+        val globalPlatforms = if (savedPlatformIds.isNullOrEmpty()) {
+            SocialPlatform.entries.toSet()
+        } else {
+            savedPlatformIds.mapNotNull { id ->
+                SocialPlatform.entries.firstOrNull { it.id == id }
+            }.toSet().ifEmpty { SocialPlatform.entries.toSet() }
+        }
+
         PersistedUserState(
             likedIds = prefs[Keys.LIKED_IDS] ?: emptySet(),
             savedIds = prefs[Keys.SAVED_IDS] ?: emptySet(),
@@ -83,7 +104,13 @@ class PreferencesRepository(private val context: Context) {
             lastSyncStatus = prefs[Keys.LAST_SYNC_STATUS] ?: "IDLE",
             lastSyncSource = prefs[Keys.LAST_SYNC_SOURCE] ?: "periodic_worker",
             lastSyncedCount = prefs[Keys.LAST_SYNC_COUNT] ?: 0,
-            videoQualityId = prefs[Keys.VIDEO_QUALITY] ?: "AUTO"
+            videoQualityId = prefs[Keys.VIDEO_QUALITY] ?: "AUTO",
+            globalAutoPublishEnabled = prefs[Keys.GLOBAL_AUTO_PUBLISH_ENABLED] ?: true,
+            globalAutoPublishIntervalHours = (prefs[Keys.GLOBAL_AUTO_PUBLISH_INTERVAL_H] ?: 6).coerceIn(1, 24),
+            globalAutoPublishPlatforms = globalPlatforms,
+            lastGlobalPublishEpochMillis = prefs[Keys.LAST_GLOBAL_PUBLISH_EPOCH_MS] ?: 0L,
+            lastGlobalPublishTopic = prefs[Keys.LAST_GLOBAL_PUBLISH_TOPIC] ?: "",
+            lastGlobalPublishCountriesCount = prefs[Keys.LAST_GLOBAL_PUBLISH_COUNTRIES] ?: 0
         )
     }
 
@@ -155,6 +182,37 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setVideoQuality(qualityId: String) {
         context.madarDataStore.edit { prefs ->
             prefs[Keys.VIDEO_QUALITY] = qualityId
+        }
+    }
+
+    suspend fun setGlobalAutoPublishEnabled(enabled: Boolean) {
+        context.madarDataStore.edit { prefs ->
+            prefs[Keys.GLOBAL_AUTO_PUBLISH_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setGlobalAutoPublishIntervalHours(hours: Int) {
+        context.madarDataStore.edit { prefs ->
+            prefs[Keys.GLOBAL_AUTO_PUBLISH_INTERVAL_H] = hours.coerceIn(1, 24)
+        }
+    }
+
+    suspend fun setGlobalAutoPublishPlatforms(platforms: Set<SocialPlatform>) {
+        if (platforms.isEmpty()) return
+        context.madarDataStore.edit { prefs ->
+            prefs[Keys.GLOBAL_AUTO_PUBLISH_PLATFORMS] = platforms.map { it.id }.toSet()
+        }
+    }
+
+    suspend fun updateGlobalPublishTelemetry(
+        epochMillis: Long,
+        topic: String,
+        countriesCount: Int
+    ) {
+        context.madarDataStore.edit { prefs ->
+            prefs[Keys.LAST_GLOBAL_PUBLISH_EPOCH_MS] = epochMillis
+            prefs[Keys.LAST_GLOBAL_PUBLISH_TOPIC] = topic
+            prefs[Keys.LAST_GLOBAL_PUBLISH_COUNTRIES] = countriesCount
         }
     }
 }

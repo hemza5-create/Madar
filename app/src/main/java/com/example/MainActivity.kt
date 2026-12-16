@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -75,6 +76,7 @@ import com.example.model.AppStrings
 import com.example.model.GlobalLanguage
 import com.example.model.VideoPlaybackQuality
 import com.example.sharing.SocialShareManager
+import com.example.social.SocialSdkDispatcher
 import com.example.sync.BackgroundSyncScheduler
 import com.example.ui.MadarViewModel
 import com.example.ui.components.AnimatedCosmicBackdrop
@@ -159,6 +161,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             MadarRootApp()
         }
+    }
+
+    @Deprecated("Required for Facebook SDK CallbackManager activity result forwarding")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        SocialSdkDispatcher.handleActivityResult(requestCode, resultCode, data)
     }
 }
 
@@ -491,7 +500,10 @@ fun MadarApp(
                                     },
                                     onManualRefresh = viewModel::triggerManualRefresh,
                                     onToggleAutoRefresh = viewModel::toggleAutoRefresh,
-                                    onOpenSubmitContent = viewModel::openSubmitSheet
+                                    onOpenSubmitContent = viewModel::openSubmitSheet,
+                                    onRefreshGlobalTrends = viewModel::refreshGlobalTrends,
+                                    onPublishTrendGlobally = viewModel::publishTrendGlobally,
+                                    onRunGlobalAutoPublishNow = viewModel::runGlobalAutoPublishCycleNow
                                 )
                             }
 
@@ -523,7 +535,13 @@ fun MadarApp(
                                     onClearFinishedPublishJobs = viewModel::clearFinishedPublishJobs,
                                     onDispatchQueuedJobInteractive = { job ->
                                         viewModel.dispatchQueuedJobInteractive(job, context)
-                                    }
+                                    },
+                                    onRefreshGlobalTrends = viewModel::refreshGlobalTrends,
+                                    onPublishTrendGlobally = viewModel::publishTrendGlobally,
+                                    onToggleGlobalAutoPublish = viewModel::toggleGlobalAutoPublish,
+                                    onSelectGlobalIntervalHours = viewModel::setGlobalAutoPublishIntervalHours,
+                                    onUpdateGlobalPlatforms = viewModel::updateGlobalAutoPublishPlatforms,
+                                    onRunGlobalAutoPublishNow = viewModel::runGlobalAutoPublishCycleNow
                                 )
                             }
 

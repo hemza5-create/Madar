@@ -36,8 +36,13 @@ import com.example.social.UnifiedSocialLibrary
 import com.example.social.queue.PublishJobEntity
 import com.example.sync.BackgroundSyncScheduler
 import com.example.sync.DataRefreshWorker
+import com.example.sync.GlobalAutoPublishFormatter
+import com.example.sync.GlobalAutoPublishScheduler
 import com.example.sync.SocialAutomationScheduler
 import com.example.sync.SyncCompletionEvent
+import com.example.trends.GlobalCountryTrend
+import com.example.trends.GlobalTrendsRepository
+import com.example.trends.GlobalTrendsUiState
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +108,7 @@ data class MadarUiState(
     val studioDraft: StudioDraftState = StudioDraftState(),
     val platformIntegrations: List<PlatformIntegrationStatus> = emptyList(),
     val publishQueue: List<PublishJobEntity> = emptyList(),
+    val globalTrendsState: GlobalTrendsUiState = GlobalTrendsUiState.Loading,
     val snackbarMessage: String? = null
 ) {
     val language: GlobalLanguage get() = persisted.language
@@ -158,12 +164,16 @@ class MadarViewModel(
     private val _workerFetchedSubmissions = MutableStateFlow<List<UserSubmission>?>(null)
 
     private val socialLibrary = UnifiedSocialLibrary()
+    private val trendsRepo = GlobalTrendsRepository()
+    private val _globalTrendsState = MutableStateFlow<GlobalTrendsUiState>(GlobalTrendsUiState.Loading)
     private val publishQueueFlow = SocialAutomationScheduler.observeQueue(appContext)
 
     private var previewRenderJob: Job? = null
+    private var trendsFetchJob: Job? = null
 
     init {
         refreshStudioSourcePreview()
+        refreshGlobalTrends()
 
         viewModelScope.launch {
             prefsRepo.userState
@@ -171,6 +181,19 @@ class MadarViewModel(
                 .distinctUntilChanged()
                 .collect { enabled ->
                     BackgroundSyncScheduler.schedulePeriodicRefresh(appContext, enabled = enabled)
+                }
+        }
+
+        viewModelScope.launch {
+            prefsRepo.userState
+                .map { it.globalAutoPublishEnabled to it.globalAutoPublishIntervalHours }
+                .distinctUntilChanged()
+                .collect { (enabled, intervalHours) ->
+                    GlobalAutoPublishScheduler.schedulePeriodicGlobalPublish(
+                        context = appContext,
+                        enabled = enabled,
+                        intervalHours = intervalHours
+                    )
                 }
         }
 
@@ -299,13 +322,26 @@ class MadarViewModel(
         val workerSync: WorkerSyncSnapshot
     )
 
+    private data class AutomationBundle(
+        val publishQueue: List<PublishJobEntity>,
+        val trendsState: GlobalTrendsUiState
+    )
+
+    private val automationBundleFlow = combine(
+        publishQueueFlow,
+        _globalTrendsState
+    ) { publishQueue, trendsState ->
+        AutomationBundle(publishQueue, trendsState)
+    }
+
     val uiState: StateFlow<MadarUiState> = combine(
         prefsRepo.userState,
         filterFlow,
         composerFlow,
         cloudStateFlow,
-        publishQueueFlow
-    ) { persisted, filters, composer, cloud, publishQueue ->
+        automationBundleFlow
+    ) { persisted, filters, composer, cloud, automation ->
+        val publishQueue = automation.publishQueue
         val subsSnap = cloud.subs
         val syncSnap = cloud.syncRec
         val workerSync = cloud.workerSync
@@ -382,6 +418,7 @@ class MadarViewModel(
             studioDraft = composer.draft,
             platformIntegrations = socialLibrary.getIntegrationStatuses(),
             publishQueue = publishQueue,
+            globalTrendsState = automation.trendsState,
             snackbarMessage = composer.snackbar
         )
     }.stateIn(
@@ -1057,6 +1094,113 @@ class MadarViewModel(
     fun clearFinishedPublishJobs() {
         viewModelScope.launch {
             SocialAutomationScheduler.clearFinishedJobs(appContext)
+        }
+    }
+
+    fun refreshGlobalTrends() {
+        trendsFetchJob?.cancel()
+        trendsFetchJob = viewModelScope.launch {
+            _globalTrendsState.value = GlobalTrendsUiState.Loading
+            val result = trendsRepo.fetchGlobalCountryTrends()
+            if (result.isSuccess) {
+                val trends = result.getOrDefault(emptyList())
+                _globalTrendsState.value = GlobalTrendsUiState.Loaded(
+                    trends = trends,
+                    lastUpdatedEpochMillis = System.currentTimeMillis()
+                )
+            } else {
+                _globalTrendsState.value = GlobalTrendsUiState.Error(
+                    messageAr = "تعذر الاتصال بمصادر الاتجاهات العالمية الحية حالياً. تحقق من الإنترنت وأعد المحاولة.",
+                    messageEn = "Unable to reach live global search trend feeds right now. Check connection and retry."
+                )
+            }
+        }
+    }
+
+    fun toggleGlobalAutoPublish(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setGlobalAutoPublishEnabled(enabled)
+            val interval = uiState.value.persisted.globalAutoPublishIntervalHours
+            GlobalAutoPublishScheduler.schedulePeriodicGlobalPublish(appContext, enabled, interval)
+            val isArabic = uiState.value.isArabic
+            _snackbarMessage.value = if (enabled) {
+                if (isArabic) "تم تفعيل النشر التلقائي العالمي كل $interval ساعات" else "Global auto-publish enabled (every ${interval}h)"
+            } else {
+                if (isArabic) "تم إيقاف النشر التلقائي العالمي مؤقتاً" else "Global auto-publish paused"
+            }
+        }
+    }
+
+    fun setGlobalAutoPublishIntervalHours(hours: Int) {
+        viewModelScope.launch {
+            prefsRepo.setGlobalAutoPublishIntervalHours(hours)
+            val enabled = uiState.value.persisted.globalAutoPublishEnabled
+            GlobalAutoPublishScheduler.schedulePeriodicGlobalPublish(appContext, enabled, hours)
+            val isArabic = uiState.value.isArabic
+            _snackbarMessage.value = if (isArabic) {
+                "تم ضبط دورة النشر العالمي التلقائي كل $hours ساعات"
+            } else {
+                "Global auto-publish cadence set to every ${hours}h"
+            }
+        }
+    }
+
+    fun updateGlobalAutoPublishPlatforms(platforms: Set<SocialPlatform>) {
+        if (platforms.isEmpty()) return
+        viewModelScope.launch {
+            prefsRepo.setGlobalAutoPublishPlatforms(platforms)
+        }
+    }
+
+    fun publishTrendGlobally(trend: GlobalCountryTrend) {
+        viewModelScope.launch {
+            val state = uiState.value
+            val isArabic = state.isArabic
+            val platforms = state.persisted.globalAutoPublishPlatforms.toList()
+                .ifEmpty { SocialPlatform.entries }
+            val uri = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                SocialShareManager.exportDrawableToUri(
+                    appContext,
+                    R.drawable.img_hero_global,
+                    "trend_${trend.countryCode}"
+                )
+            }
+            val title = "${trend.flagEmoji} ${trend.countryName(state.language)}: ${trend.topTopic}"
+            SocialAutomationScheduler.enqueueCampaign(
+                context = appContext,
+                platforms = platforms,
+                title = title,
+                captionProvider = { platform ->
+                    GlobalAutoPublishFormatter.buildSingleTrendCaption(
+                        trend = trend,
+                        platform = platform,
+                        language = state.language
+                    )
+                },
+                mediaUrl = trend.sourceUrl,
+                localMediaUri = uri,
+                mimeType = "image/*"
+            )
+            prefsRepo.updateGlobalPublishTelemetry(
+                epochMillis = System.currentTimeMillis(),
+                topic = title,
+                countriesCount = 1
+            )
+            _snackbarMessage.value = if (isArabic) {
+                "تمت جدولة نشر موضوع «${trend.topTopic}» عالمياً على ${platforms.size} منصات"
+            } else {
+                "Scheduled global publish for \"${trend.topTopic}\" across ${platforms.size} platforms"
+            }
+        }
+    }
+
+    fun runGlobalAutoPublishCycleNow() {
+        GlobalAutoPublishScheduler.triggerImmediateGlobalPublish(appContext)
+        val isArabic = uiState.value.isArabic
+        _snackbarMessage.value = if (isArabic) {
+            "بدأت دورة النشر التلقائي العالمي بالخلفية عبر جميع المنصات"
+        } else {
+            "Global background auto-publish cycle started across platforms"
         }
     }
 

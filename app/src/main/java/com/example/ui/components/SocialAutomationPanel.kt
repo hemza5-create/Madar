@@ -24,7 +24,9 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.ScheduleSend
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -69,12 +72,21 @@ fun SocialAutomationPanel(
     onCancelJob: (String) -> Unit,
     onClearFinished: () -> Unit,
     onDispatchInteractiveFallback: (PublishJobEntity) -> Unit,
+    globalAutoPublishEnabled: Boolean = true,
+    globalAutoPublishIntervalHours: Int = 6,
+    globalAutoPublishPlatforms: Set<SocialPlatform> = SocialPlatform.entries.toSet(),
+    lastGlobalPublishTopic: String = "",
+    lastGlobalPublishEpochMillis: Long = 0L,
+    onToggleGlobalAutoPublish: (Boolean) -> Unit = {},
+    onSelectGlobalIntervalHours: (Int) -> Unit = {},
+    onUpdateGlobalPlatforms: (Set<SocialPlatform>) -> Unit = {},
+    onRunGlobalAutoPublishNow: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isArabic = language == GlobalLanguage.ARABIC
     val strings = AppStrings.of(language)
-    var selectedPlatforms by remember {
-        mutableStateOf(SocialPlatform.entries.toSet())
+    var selectedPlatforms by remember(globalAutoPublishPlatforms) {
+        mutableStateOf(globalAutoPublishPlatforms.ifEmpty { SocialPlatform.entries.toSet() })
     }
 
     Card(
@@ -196,11 +208,13 @@ fun SocialAutomationPanel(
                     FilterChip(
                         selected = selected,
                         onClick = {
-                            selectedPlatforms = if (selected && selectedPlatforms.size > 1) {
+                            val updated = if (selected && selectedPlatforms.size > 1) {
                                 selectedPlatforms - platform
                             } else {
                                 selectedPlatforms + platform
                             }
+                            selectedPlatforms = updated
+                            onUpdateGlobalPlatforms(updated)
                         },
                         label = { Text(platform.label(language), fontWeight = FontWeight.SemiBold) },
                         leadingIcon = {
@@ -255,6 +269,120 @@ fun SocialAutomationPanel(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
+            }
+
+            // Global Worldwide Periodic Auto-Publish Configuration
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("global_autopublish_config_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Public,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = strings.globalAutoPublishTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = strings.globalAutoPublishSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = globalAutoPublishEnabled,
+                            onCheckedChange = onToggleGlobalAutoPublish,
+                            modifier = Modifier.testTag("global_autopublish_switch")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(1, 6, 12, 24).forEach { hours ->
+                            val isSelectedInterval = globalAutoPublishIntervalHours == hours
+                            val label = if (isArabic) "كل ${hours}س" else "Every ${hours}h"
+                            FilterChip(
+                                selected = isSelectedInterval,
+                                onClick = { onSelectGlobalIntervalHours(hours) },
+                                label = { Text(label, fontWeight = FontWeight.SemiBold) },
+                                enabled = globalAutoPublishEnabled,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    labelColor = MaterialTheme.colorScheme.onSurface,
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                modifier = Modifier.testTag("global_interval_${hours}h")
+                            )
+                        }
+                    }
+
+                    if (lastGlobalPublishTopic.isNotBlank() && lastGlobalPublishEpochMillis > 0L) {
+                        Text(
+                            text = if (isArabic) {
+                                "آخر نشر عالمي: $lastGlobalPublishTopic"
+                            } else {
+                                "Last global dispatch: $lastGlobalPublishTopic"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onRunGlobalAutoPublishNow,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(vertical = 10.dp, horizontal = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("run_global_autopublish_now_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.RocketLaunch,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.globalAutoPublishRunNow,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
 
             if (publishQueue.isNotEmpty()) {
@@ -379,13 +507,12 @@ private fun PublishQueueJobCard(
                 }
 
                 IconButton(
-                    onClick = onCancel,
-                    modifier = Modifier.size(32.dp)
+                    onClick = onCancel
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = if (isArabic) "إزالة المهمة" else "Remove job",
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -406,7 +533,7 @@ private fun PublishQueueJobCard(
                     OutlinedButton(
                         onClick = onDispatchInteractive,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.height(34.dp)
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Text(
                             text = if (isArabic) "إرسال عبر SDK/التطبيق" else "Send via SDK/App",
@@ -416,7 +543,7 @@ private fun PublishQueueJobCard(
                     OutlinedButton(
                         onClick = onRetry,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.height(34.dp)
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
