@@ -23,6 +23,7 @@ app/build/
 local.properties
 /local.properties
 .env
+. env
 .env.*
 !.env.example
 
@@ -32,13 +33,15 @@ my-upload-key.jks
 *.jks
 *.keystore
 
-# Android Build Outputs & Native Captures
+# Android Build Outputs, Archives & Native Captures
 /captures/
 .externalNativeBuild/
 .cxx/
 *.apk
 *.ap_
 *.aab
+*.zip
+*.tar.gz
 
 # Firebase Emulator & Logs
 .firebase/

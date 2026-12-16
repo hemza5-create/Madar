@@ -1,21 +1,36 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Project-specific R8 / ProGuard optimization rules for Madar release archives
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve line numbers for readable crash stack traces without leaking file paths
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Kotlin Serialization / Coroutines / Flow
+-keepclassmembers class kotlinx.coroutines.android.** { *; }
+-dontwarn kotlinx.coroutines.**
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Moshi & Retrofit social API DTOs
+-keepattributes Signature,InnerClasses,EnclosingMethod
+-keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
+-keep @com.squareup.moshi.JsonClass class * { *; }
+-keepclassmembers class com.example.social.** {
+    @com.squareup.moshi.Json <fields>;
+    <init>(...);
+}
+-keep interface com.example.social.MetaGraphApiService { *; }
+-keep interface com.example.social.XApiV2Service { *; }
+-keep interface com.example.social.TikTokOpenApiService { *; }
+-dontwarn retrofit2.**
+-dontwarn okhttp3.**
+
+# Room local publish queue database
+-keep class com.example.social.queue.** { *; }
+
+# Firebase & Firestore data models
+-keepclassmembers class com.example.data.** { *; }
+-dontwarn com.google.firebase.**
+
+# Official Facebook & TikTok Open SDKs
+-keep class com.facebook.** { *; }
+-dontwarn com.facebook.**
+-keep class com.tiktok.open.sdk.** { *; }
+-dontwarn com.tiktok.open.sdk.**

@@ -66,7 +66,10 @@ gradlew.bat :app:assembleDebug
 
 ## التكامل المستمر على GitHub | GitHub Actions CI
 
-يتضمن المستودع سير عمل جاهز في `.github/workflows/android-ci.yml` يقوم تلقائياً عند كل `push` أو `pull_request` على فرعي `main` و `master` بتهيئة JDK 21 وAndroid SDK، تشغيل اختبارات الوحدة، وبناء ملف `app-debug.apk` ورفعه كـ Artifact.
+يتضمن المستودع سير عمل جاهز في `.github/workflows/android-ci.yml` يعمل على Node 24 وJDK 21 ويقوم تلقائياً عند كل `push` أو `pull_request` على فرعي `main` و `master` بتهيئة Android SDK وتشغيل اختبارات الوحدة وبناء ملف `app-debug.apk` ورفعه مضغوطاً كـ Artifact.
+
+يمكنك إضافة المتغيرات أو الأسرار التالية من **Settings → Secrets and variables → Actions** ليتم حقنها تلقائياً في ملف `.env` أثناء البناء على GitHub:
+`META_APP_ID`, `META_CLIENT_TOKEN`, `FACEBOOK_PAGE_ID`, `FACEBOOK_PAGE_ACCESS_TOKEN`, `INSTAGRAM_BUSINESS_ACCOUNT_ID`, `INSTAGRAM_ACCESS_TOKEN`, `X_CLIENT_ID`, `X_USER_ACCESS_TOKEN`, `TIKTOK_CLIENT_KEY`, `TIKTOK_ACCESS_TOKEN`.
 
 ---
 

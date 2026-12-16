@@ -109,7 +109,7 @@ fun AnimatedCosmicBackdrop(
         val earthSize: Dp = (minSide * 0.47f).coerceIn(150.dp, 320.dp)
         val orbitRadiusDp: Dp = (minSide * 0.36f).coerceIn(112.dp, 248.dp)
         val iconSize: Dp = (minSide * 0.125f).coerceIn(42.dp, 68.dp)
-        val centerYFraction = 0.46f
+        val centerYFraction = 0.5f
 
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
@@ -117,9 +117,8 @@ fun AnimatedCosmicBackdrop(
         val centerY = heightPx * centerYFraction
         val orbitRadiusPx = with(density) { orbitRadiusDp.toPx() }
         val earthRadiusPx = with(density) { (earthSize * 0.5f).toPx() }
-        val iconHalfPx = with(density) { (iconSize * 0.5f).toPx() }
 
-        // Layer 1: Hardware-accelerated rotating Milky Way starfield (read state inside graphicsLayer only)
+        // Layer 1: Hardware-accelerated rotating Milky Way starfield centered on screen
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -127,6 +126,7 @@ fun AnimatedCosmicBackdrop(
             Image(
                 painter = painterResource(id = R.drawable.img_madar_galaxy),
                 contentDescription = null,
+                alignment = Alignment.Center,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .requiredSize(galaxySquareSize)
@@ -233,20 +233,17 @@ fun AnimatedCosmicBackdrop(
             }
         }
 
-        // Layer 3: Hardware-accelerated rotating Earth globe centered in orbit + 3D shading
+        // Layer 3: Hardware-accelerated rotating Earth globe centered in orbit + 3D shading (LTR & RTL safe)
         Box(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .graphicsLayer {
-                    translationX = centerX - earthRadiusPx
-                    translationY = centerY - earthRadiusPx
-                }
+                .align(Alignment.Center)
                 .size(earthSize)
                 .clip(CircleShape)
         ) {
             Image(
                 painter = painterResource(id = R.drawable.img_earth_globe),
                 contentDescription = null,
+                alignment = Alignment.Center,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
@@ -272,20 +269,18 @@ fun AnimatedCosmicBackdrop(
             )
         }
 
-        // Layer 4: Icons revolving in a smooth GPU-accelerated circular orbit around Earth
+        // Layer 4: Icons revolving in a smooth GPU-accelerated circular orbit around Earth (LTR & RTL safe)
         orbitingIcons.forEachIndexed { index, asset ->
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(Alignment.Center)
                     .size(iconSize)
                     .graphicsLayer {
                         val orbitAngle = (elapsedClock.floatValue * (360f / 24f)) % 360f
                         val currentDeg = asset.baseAngleDeg + orbitAngle
                         val rad = currentDeg * (PI / 180.0)
-                        val iconCenterX = centerX + (cos(rad) * orbitRadiusPx).toFloat()
-                        val iconCenterY = centerY + (sin(rad) * orbitRadiusPx).toFloat()
-                        translationX = iconCenterX - iconHalfPx
-                        translationY = iconCenterY - iconHalfPx
+                        translationX = (cos(rad) * orbitRadiusPx).toFloat()
+                        translationY = (sin(rad) * orbitRadiusPx).toFloat()
                         rotationZ = sin(((orbitAngle + index * 120f) * PI / 180.0)).toFloat() * 5f
                     },
                 contentAlignment = Alignment.Center
@@ -306,18 +301,20 @@ fun AnimatedCosmicBackdrop(
                 Image(
                     painter = painterResource(id = asset.resId),
                     contentDescription = null,
+                    alignment = Alignment.Center,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(0.86f)
                 )
             }
         }
 
-        // Layer 5: Anchored golden "Madar" wordmark beneath the circular orbit
-        val wordmarkY = centerY + orbitRadiusPx + with(density) { 42.dp.toPx() }
-        if (wordmarkY < heightPx - with(density) { 90.dp.toPx() }) {
+        // Layer 5: Anchored golden "Madar" wordmark beneath the centered circular orbit
+        val wordmarkY = centerY + orbitRadiusPx + with(density) { 34.dp.toPx() }
+        if (wordmarkY < heightPx - with(density) { 80.dp.toPx() }) {
             Image(
                 painter = painterResource(id = R.drawable.img_madar_wordmark),
                 contentDescription = null,
+                alignment = Alignment.Center,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
