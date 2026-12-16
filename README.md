@@ -64,12 +64,22 @@ gradlew.bat :app:assembleDebug
 
 ---
 
-## التكامل المستمر على GitHub | GitHub Actions CI
+## التكامل المستمر وبناء وتنزيل ملف الـ APK | CI & APK Download
 
-يتضمن المستودع سير عمل جاهز في `.github/workflows/android-ci.yml` يعمل على Node 24 وJDK 21 ويقوم تلقائياً عند كل `push` أو `pull_request` على فرعي `main` و `master` بتهيئة Android SDK وتشغيل اختبارات الوحدة وبناء ملف `app-debug.apk` ورفعه مضغوطاً كـ Artifact.
+يتضمن المستودع سير عمل في `.github/workflows/android-ci.yml` يعمل على Node 24 وJDK 21 ويقوم عند كل `push` أو تشغيل يدوي (`workflow_dispatch`) أو وسم (`v*`) بما يلي:
+1. تشغيل اختبارات الوحدة وبناء ملف `app-debug.apk` (وملف `app-release.apk` عند ضبط أسرار التوقيع `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`).
+2. فحص الحزمة تلقائياً بأدوات SDK (`aapt2` و`zipalign -P 16` و`apksigner verify`) للتأكد من سلامة `AndroidManifest.xml` والتوافق (`minSdk 24` / `targetSdk 36`) والتوقيع v2.
+3. نشر ملف `.apk` خام ومباشر (`Madar-v1.0-debug.apk`) في **GitHub Releases (`latest-apk`)** بجانب رفعه كـ Artifact.
 
-يمكنك إضافة المتغيرات أو الأسرار التالية من **Settings → Secrets and variables → Actions** ليتم حقنها تلقائياً في ملف `.env` أثناء البناء على GitHub:
-`META_APP_ID`, `META_CLIENT_TOKEN`, `FACEBOOK_PAGE_ID`, `FACEBOOK_PAGE_ACCESS_TOKEN`, `INSTAGRAM_BUSINESS_ACCOUNT_ID`, `INSTAGRAM_ACCESS_TOKEN`, `X_CLIENT_ID`, `X_USER_ACCESS_TOKEN`, `TIKTOK_CLIENT_KEY`, `TIKTOK_ACCESS_TOKEN`.
+### لماذا يظهر خطأ `Parse error (There was a problem parsing the package)` وكيف تتجنبه؟
+- **لا تحاول تثبيت ملف `.zip`:** زر **Export / Download ZIP** في AI Studio أو **Code → Download ZIP** في GitHub ينزّل **كود المشروع المصدري** وليس APK. كذلك أي تحميل من **GitHub Actions Artifacts** يأتي مغلفاً داخل `.zip` ويجب فك ضغطه أولاً لاستخراج ملف `.apk`.
+- **للحصول على APK مباشر وجاهز للتثبيت فوراً على أندرويد (Android 7.0+):**
+  - **من GitHub Releases (الأسهل للهاتف):** افتح تبويب **Releases ← `latest-apk`** واضغط على **`Madar-v1.0-debug.apk`** (تجنب `Source code (zip)`).
+  - **من AI Studio:** افتح قائمة **الإعدادات (Settings)** واختر إنشاء/تصدير **APK** (وليس Download ZIP).
+  - **محلياً:** نفّذ `./gradlew :app:assembleDebug` ثم ثبّت `app/build/outputs/apk/debug/app-debug.apk`.
+
+يمكنك إضافة المتغيرات أو الأسرار التالية من **Settings → Secrets and variables → Actions** ليتم حقنها تلقائياً أثناء البناء على GitHub:
+`META_APP_ID`, `META_CLIENT_TOKEN`, `FACEBOOK_PAGE_ID`, `FACEBOOK_PAGE_ACCESS_TOKEN`, `INSTAGRAM_BUSINESS_ACCOUNT_ID`, `INSTAGRAM_ACCESS_TOKEN`, `X_CLIENT_ID`, `X_USER_ACCESS_TOKEN`, `TIKTOK_CLIENT_KEY`, `TIKTOK_ACCESS_TOKEN` (وأسرار التوقيع الاختيارية للإصدار: `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`).
 
 ---
 

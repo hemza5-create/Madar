@@ -54,5 +54,6 @@ firestore-debug.log*
 Thumbs.db
 .android-preview/
 .build-outputs/
+build-export/
 .aistudio/
 dev/

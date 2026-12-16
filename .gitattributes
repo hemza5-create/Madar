@@ -35,3 +35,5 @@ gradlew.bat text eol=crlf
 *.otf binary
 *.keystore binary
 *.jks binary
+*.apk binary
+*.aab binary
