@@ -72,9 +72,14 @@ import com.example.model.GlobalLanguage
 import com.example.model.MediaContentItem
 import com.example.model.SocialPlatform
 import com.example.model.TopicCategory
+import com.example.news.NewsPublisherSource
+import com.example.news.NewsRegionGroup
+import com.example.news.NewsSortOrder
+import com.example.news.RssNewsArticle
 import com.example.trends.GlobalCountryTrend
 import com.example.ui.MadarUiState
 import com.example.ui.components.ContentTypeBadge
+import com.example.ui.components.GlobalNewsRssSection
 import com.example.ui.components.GlobalTrendsComparisonCard
 import com.example.ui.components.LikeActionPill
 import com.example.ui.components.PlatformQuickButtonsRow
@@ -102,6 +107,13 @@ fun ExploreScreen(
     onRunGlobalAutoPublishNow: () -> Unit = {},
     onTogglePreferredTopic: (TopicCategory) -> Unit = {},
     onRefreshLiveTrendingApi: () -> Unit = {},
+    onSelectNewsRegion: (NewsRegionGroup?) -> Unit = {},
+    onSelectNewsSource: (NewsPublisherSource?) -> Unit = {},
+    onSelectNewsSortOrder: (NewsSortOrder) -> Unit = {},
+    onRefreshNewsRss: () -> Unit = {},
+    onOpenRssArticleUrl: (RssNewsArticle) -> Unit = {},
+    onPublishRssArticle: (RssNewsArticle) -> Unit = {},
+    onOpenRssArticleDetails: (RssNewsArticle) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val language = uiState.language
@@ -151,7 +163,14 @@ fun ExploreScreen(
                         onPublishTrendGlobally = onPublishTrendGlobally,
                         onRunGlobalAutoPublishNow = onRunGlobalAutoPublishNow,
                         onTogglePreferredTopic = onTogglePreferredTopic,
-                        onRefreshLiveTrendingApi = onRefreshLiveTrendingApi
+                        onRefreshLiveTrendingApi = onRefreshLiveTrendingApi,
+                        onSelectNewsRegion = onSelectNewsRegion,
+                        onSelectNewsSource = onSelectNewsSource,
+                        onSelectNewsSortOrder = onSelectNewsSortOrder,
+                        onRefreshNewsRss = onRefreshNewsRss,
+                        onOpenRssArticleUrl = onOpenRssArticleUrl,
+                        onPublishRssArticle = onPublishRssArticle,
+                        onOpenRssArticleDetails = onOpenRssArticleDetails
                     )
                 }
                 if (items.isEmpty()) {
@@ -200,7 +219,14 @@ fun ExploreScreen(
                         onPublishTrendGlobally = onPublishTrendGlobally,
                         onRunGlobalAutoPublishNow = onRunGlobalAutoPublishNow,
                         onTogglePreferredTopic = onTogglePreferredTopic,
-                        onRefreshLiveTrendingApi = onRefreshLiveTrendingApi
+                        onRefreshLiveTrendingApi = onRefreshLiveTrendingApi,
+                        onSelectNewsRegion = onSelectNewsRegion,
+                        onSelectNewsSource = onSelectNewsSource,
+                        onSelectNewsSortOrder = onSelectNewsSortOrder,
+                        onRefreshNewsRss = onRefreshNewsRss,
+                        onOpenRssArticleUrl = onOpenRssArticleUrl,
+                        onPublishRssArticle = onPublishRssArticle,
+                        onOpenRssArticleDetails = onOpenRssArticleDetails
                     )
                 }
                 if (items.isEmpty()) {
@@ -248,7 +274,14 @@ private fun ExploreFilterHeader(
     onPublishTrendGlobally: (GlobalCountryTrend) -> Unit,
     onRunGlobalAutoPublishNow: () -> Unit,
     onTogglePreferredTopic: (TopicCategory) -> Unit,
-    onRefreshLiveTrendingApi: () -> Unit
+    onRefreshLiveTrendingApi: () -> Unit,
+    onSelectNewsRegion: (NewsRegionGroup?) -> Unit,
+    onSelectNewsSource: (NewsPublisherSource?) -> Unit,
+    onSelectNewsSortOrder: (NewsSortOrder) -> Unit,
+    onRefreshNewsRss: () -> Unit,
+    onOpenRssArticleUrl: (RssNewsArticle) -> Unit,
+    onPublishRssArticle: (RssNewsArticle) -> Unit,
+    onOpenRssArticleDetails: (RssNewsArticle) -> Unit
 ) {
     val isArabic = uiState.isArabic
     val language = uiState.language
@@ -274,6 +307,21 @@ private fun ExploreFilterHeader(
         }
 
         if (uiState.searchQuery.isBlank() && uiState.selectedType == ContentType.ALL && uiState.selectedCategory == TopicCategory.ALL) {
+            GlobalNewsRssSection(
+                rssState = uiState.newsRssState,
+                selectedRegion = uiState.selectedNewsRegion,
+                selectedSource = uiState.selectedNewsSource,
+                selectedSortOrder = uiState.selectedNewsSortOrder,
+                language = language,
+                onSelectRegion = onSelectNewsRegion,
+                onSelectSource = onSelectNewsSource,
+                onSelectSortOrder = onSelectNewsSortOrder,
+                onRefreshFeeds = onRefreshNewsRss,
+                onOpenArticleUrl = onOpenRssArticleUrl,
+                onPublishArticle = onPublishRssArticle,
+                onOpenArticleDetails = onOpenRssArticleDetails
+            )
+
             GlobalTrendsComparisonCard(
                 trendsState = uiState.globalTrendsState,
                 language = language,

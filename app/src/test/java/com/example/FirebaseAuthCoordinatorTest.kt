@@ -134,4 +134,40 @@ class FirebaseAuthCoordinatorTest {
         assertEquals(AuthErrorKind.PROVIDER_DISABLED, state.kind)
         assertTrue(state.message.contains("Google"))
     }
+
+    @Test
+    fun sessionTokenManager_persistsTokenSwitchesAccountAndClearsOnSignOut() = kotlinx.coroutines.test.runTest {
+        val manager = com.example.auth.SessionTokenManager(com.example.auth.InMemorySessionTokenStore())
+
+        // Initially no active session
+        assertEquals(null, manager.readSession())
+
+        // Save Account A session token
+        manager.saveSession(
+            uid = "uid_alpha",
+            email = "alpha@madar.app",
+            displayName = "Alpha User",
+            authToken = "jwt_token_alpha_123"
+        )
+        val savedA = manager.readSession()
+        assertTrue(savedA?.isActive == true)
+        assertEquals("uid_alpha", savedA?.uid)
+        assertEquals("jwt_token_alpha_123", savedA?.authToken)
+
+        // Sign out clears stored token completely
+        manager.clearSession()
+        assertEquals(null, manager.readSession())
+
+        // Re-authenticate with Account B (account switch)
+        manager.saveSession(
+            uid = "uid_beta",
+            email = "beta@madar.app",
+            displayName = "Beta User",
+            authToken = "jwt_token_beta_456"
+        )
+        val savedB = manager.readSession()
+        assertTrue(savedB?.isActive == true)
+        assertEquals("uid_beta", savedB?.uid)
+        assertEquals("jwt_token_beta_456", savedB?.authToken)
+    }
 }

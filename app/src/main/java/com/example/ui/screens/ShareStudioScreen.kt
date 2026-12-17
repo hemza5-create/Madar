@@ -64,6 +64,7 @@ import com.example.media.StudioMediaKind
 import com.example.model.AppStrings
 import com.example.model.FontLibrary
 import com.example.model.SocialPlatform
+import com.example.news.NewsPublisherSource
 import com.example.social.queue.PublishJobEntity
 import com.example.trends.GlobalCountryTrend
 import com.example.ui.MadarUiState
@@ -71,6 +72,7 @@ import com.example.ui.components.BeforeAfterComparisonStage
 import com.example.ui.components.FontLibraryPickerSheet
 import com.example.ui.components.FontLibraryStudioSection
 import com.example.ui.components.GlobalTrendsComparisonCard
+import com.example.ui.components.NewsPlatformPublishingCard
 import com.example.ui.components.ProEnhancerControlPanel
 import com.example.ui.components.SocialAutomationPanel
 import com.example.ui.components.brandColor
@@ -112,6 +114,8 @@ fun ShareStudioScreen(
     onTogglePushNotifications: (Boolean) -> Unit = {},
     onSendInstantGlobalAlert: () -> Unit = {},
     onNotificationPermissionDenied: () -> Unit = {},
+    onPublishToNewsPlatform: (NewsPublisherSource) -> Unit = {},
+    onPublishToSelectedNewsPlatforms: (List<NewsPublisherSource>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isArabic = uiState.isArabic
@@ -579,6 +583,14 @@ fun ShareStudioScreen(
                     }
                 }
             }
+
+            NewsPlatformPublishingCard(
+                integrations = uiState.newsPlatformIntegrations,
+                recentDispatches = uiState.recentNewsDispatches,
+                language = language,
+                onPublishSingleSource = onPublishToNewsPlatform,
+                onPublishSelectedSources = onPublishToSelectedNewsPlatforms
+            )
 
             GlobalTrendsComparisonCard(
                 trendsState = uiState.globalTrendsState,

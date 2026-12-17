@@ -29,7 +29,9 @@ import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 enum class AuthActionMode {
     SIGN_IN,
@@ -107,7 +109,8 @@ object FirebaseAuthCoordinator {
         password: String,
         confirmPassword: String,
         language: GlobalLanguage,
-        auth: FirebaseAuth = Firebase.auth
+        auth: FirebaseAuth = Firebase.auth,
+        sessionTokenManager: SessionTokenManager? = null
     ): AuthFlowUiState {
         validateSignUpInputs(
             fullName = fullName,
@@ -130,6 +133,7 @@ object FirebaseAuthCoordinator {
                         .build()
                     user.updateProfile(profile).await()
                 }
+                sessionTokenManager?.persistFirebaseUser(user)
             }
             AuthFlowUiState.Success(
                 uid = user?.uid.orEmpty(),
@@ -153,10 +157,12 @@ object FirebaseAuthCoordinator {
     suspend fun attemptSilentSignIn(
         context: Context,
         credentialManager: CredentialManager,
-        auth: FirebaseAuth = Firebase.auth
+        auth: FirebaseAuth = Firebase.auth,
+        sessionTokenManager: SessionTokenManager? = SessionTokenManager(context.applicationContext)
     ): AuthFlowUiState {
         val existingUser = auth.currentUser
         if (existingUser != null) {
+            sessionTokenManager?.persistFirebaseUser(existingUser)
             return AuthFlowUiState.Success(
                 uid = existingUser.uid,
                 displayName = existingUser.displayName.orEmpty(),
@@ -188,7 +194,8 @@ object FirebaseAuthCoordinator {
                 completeFirebaseSignIn(
                     credential = GoogleAuthProvider.getCredential(idToken, null),
                     mode = AuthActionMode.SIGN_IN,
-                    auth = auth
+                    auth = auth,
+                    sessionTokenManager = sessionTokenManager
                 )
             } else {
                 AuthFlowUiState.Idle
@@ -205,7 +212,8 @@ object FirebaseAuthCoordinator {
         credentialManager: CredentialManager,
         mode: AuthActionMode,
         language: GlobalLanguage,
-        auth: FirebaseAuth = Firebase.auth
+        auth: FirebaseAuth = Firebase.auth,
+        sessionTokenManager: SessionTokenManager? = SessionTokenManager(context.applicationContext)
     ): AuthFlowUiState {
         val activity = context.findHostActivity()
             ?: return AuthFlowUiState.Error(
@@ -251,7 +259,8 @@ object FirebaseAuthCoordinator {
                 completeFirebaseSignIn(
                     credential = GoogleAuthProvider.getCredential(idToken, null),
                     mode = mode,
-                    auth = auth
+                    auth = auth,
+                    sessionTokenManager = sessionTokenManager
                 )
             } else {
                 AuthFlowUiState.Error(
@@ -278,10 +287,14 @@ object FirebaseAuthCoordinator {
     suspend fun completeFirebaseSignIn(
         credential: AuthCredential,
         mode: AuthActionMode,
-        auth: FirebaseAuth = Firebase.auth
+        auth: FirebaseAuth = Firebase.auth,
+        sessionTokenManager: SessionTokenManager? = null
     ): AuthFlowUiState.Success {
         val result: AuthResult = auth.signInWithCredential(credential).await()
         val user = result.user ?: auth.currentUser
+        if (user != null) {
+            sessionTokenManager?.persistFirebaseUser(user)
+        }
         val uid = user?.uid.orEmpty()
         val name = user?.displayName?.takeIf { it.isNotBlank() }
             ?: user?.email?.substringBefore("@").orEmpty()
@@ -294,6 +307,20 @@ object FirebaseAuthCoordinator {
             isNewUser = isNew,
             mode = mode
         )
+    }
+
+    suspend fun signOutAndClearSession(
+        credentialManager: CredentialManager,
+        sessionTokenManager: SessionTokenManager,
+        auth: FirebaseAuth = Firebase.auth
+    ) {
+        withContext(NonCancellable) {
+            runCatching { sessionTokenManager.clearSession() }
+            runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
+                .onFailure { e -> Log.w(TAG, "Failed to clear credential state: ${e.message}") }
+            runCatching { auth.signOut() }
+                .onFailure { e -> Log.w(TAG, "Firebase signOut warning: ${e.message}") }
+        }
     }
 
     fun classifyAuthError(

@@ -133,7 +133,7 @@ object SocialSdkDispatcher {
         mimeType: String,
         mediaUrl: String?
     ): Boolean {
-        if (!FacebookSdk.isInitialized() || !FacebookSdk.isFullyInitialized()) {
+        if (!FacebookSdk.isInitialized() || !metaInitialized) {
             return false
         }
         return runCatching {

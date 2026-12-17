@@ -85,6 +85,7 @@ fun SignUpScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val sessionTokenManager = remember(context) { com.example.auth.SessionTokenManager(context.applicationContext) }
 
     val strings = AppStrings.of(language)
     val signUpStrings = SignUpStrings.of(language)
@@ -110,7 +111,8 @@ fun SignUpScreen(
                 email = email,
                 password = password,
                 confirmPassword = confirmPassword,
-                language = language
+                language = language,
+                sessionTokenManager = sessionTokenManager
             )
             authState = outcome
             if (outcome is AuthFlowUiState.Success) {
@@ -126,7 +128,8 @@ fun SignUpScreen(
                 context = context,
                 credentialManager = credentialManager,
                 mode = AuthActionMode.CREATE_ACCOUNT,
-                language = language
+                language = language,
+                sessionTokenManager = sessionTokenManager
             )
             authState = outcome
             if (outcome is AuthFlowUiState.Success) {

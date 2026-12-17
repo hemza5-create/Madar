@@ -78,6 +78,8 @@ import com.example.model.GlobalLanguage
 import com.example.model.VideoPlaybackQuality
 import com.example.auth.AuthActionMode
 import com.example.auth.AuthFlowUiState
+import com.example.auth.FirebaseAuthCoordinator
+import com.example.auth.SessionTokenManager
 import com.example.sharing.SocialShareManager
 import com.example.social.SocialSdkDispatcher
 import com.example.sync.BackgroundSyncScheduler
@@ -92,7 +94,6 @@ import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.ImpactScreen
 import com.example.ui.screens.ShareStudioScreen
 import com.example.ui.screens.SignUpScreen
-import com.example.ui.screens.signOutFromMadar
 import com.example.ui.theme.MadarTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -180,11 +181,15 @@ class MainActivity : ComponentActivity() {
 fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
     val context = LocalContext.current
     val prefsRepo = remember(context) { PreferencesRepository(context.applicationContext) }
+    val sessionTokenManager = remember(context) { SessionTokenManager(context.applicationContext) }
+    val credentialManager = remember(context) { CredentialManager.create(context) }
     val persisted by prefsRepo.userState.collectAsStateWithLifecycle(initialValue = PersistedUserState())
+    val savedSession by sessionTokenManager.sessionFlow.collectAsStateWithLifecycle(initialValue = null)
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
 
     val rootNavController = rememberNavController()
     var skippedToHome by rememberSaveable { mutableStateOf(false) }
+    var justSignedOut by rememberSaveable { mutableStateOf(false) }
     var lastAuthSuccess by remember { mutableStateOf<AuthFlowUiState.Success?>(null) }
 
     val systemDark = isSystemInDarkTheme()
@@ -193,13 +198,33 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
     val rootScope = rememberCoroutineScope()
 
     LaunchedEffect(currentUser?.uid) {
-        if (currentUser != null) {
+        val activeUser = currentUser
+        if (activeUser != null) {
             skippedToHome = false
+            justSignedOut = false
+            sessionTokenManager.persistFirebaseUser(activeUser)
             rootNavController.navigate(RootRoutes.HOME) {
                 popUpTo(RootRoutes.AUTH) { inclusive = true }
                 launchSingleTop = true
             }
         } else if (!skippedToHome) {
+            rootNavController.navigate(RootRoutes.AUTH) {
+                popUpTo(rootNavController.graph.findStartDestination().id) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
+
+    val performFullSignOut: () -> Unit = {
+        rootScope.launch {
+            justSignedOut = true
+            lastAuthSuccess = null
+            skippedToHome = false
+            FirebaseAuthCoordinator.signOutAndClearSession(
+                credentialManager = credentialManager,
+                sessionTokenManager = sessionTokenManager,
+                auth = auth
+            )
             rootNavController.navigate(RootRoutes.AUTH) {
                 popUpTo(rootNavController.graph.findStartDestination().id) { inclusive = true }
                 launchSingleTop = true
@@ -223,6 +248,8 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                         AuthScreen(
                             language = persisted.language,
                             isDark = isDark,
+                            justSignedOut = justSignedOut,
+                            onConsumeSignedOutNotice = { justSignedOut = false },
                             onCycleLanguage = {
                                 val entries = GlobalLanguage.entries
                                 val next = entries[(entries.indexOf(persisted.language) + 1) % entries.size]
@@ -232,6 +259,7 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                                 rootScope.launch { prefsRepo.setDarkTheme(!isDark) }
                             },
                             onAuthSuccess = { successState ->
+                                justSignedOut = false
                                 lastAuthSuccess = successState
                                 rootNavController.navigate(RootRoutes.HOME) {
                                     popUpTo(RootRoutes.AUTH) { inclusive = true }
@@ -239,11 +267,13 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                                 }
                             },
                             onOpenCreateAccount = {
+                                justSignedOut = false
                                 rootNavController.navigate(RootRoutes.SIGN_UP) {
                                     launchSingleTop = true
                                 }
                             },
                             onSkipToHome = {
+                                justSignedOut = false
                                 skippedToHome = true
                                 rootNavController.navigate(RootRoutes.HOME) {
                                     launchSingleTop = true
@@ -257,6 +287,7 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                             language = persisted.language,
                             onBack = { rootNavController.popBackStack() },
                             onAuthSuccess = { successState ->
+                                justSignedOut = false
                                 lastAuthSuccess = successState
                                 rootNavController.navigate(RootRoutes.HOME) {
                                     popUpTo(RootRoutes.AUTH) { inclusive = true }
@@ -296,10 +327,14 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                             MadarApp(
                                 viewModel = viewModel,
                                 isSignedIn = user != null,
+                                userEmail = user?.email.orEmpty(),
+                                hasSavedSessionToken = savedSession?.isActive == true,
                                 initialAuthSuccess = lastAuthSuccess,
                                 onConsumeAuthSuccess = { lastAuthSuccess = null },
+                                onSignOut = performFullSignOut,
                                 onRequestAuthScreen = {
                                     skippedToHome = false
+                                    justSignedOut = false
                                     rootNavController.navigate(RootRoutes.AUTH) {
                                         launchSingleTop = true
                                     }
@@ -317,8 +352,11 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
 fun MadarApp(
     viewModel: MadarViewModel,
     isSignedIn: Boolean = true,
+    userEmail: String = "",
+    hasSavedSessionToken: Boolean = false,
     initialAuthSuccess: AuthFlowUiState.Success? = null,
     onConsumeAuthSuccess: () -> Unit = {},
+    onSignOut: () -> Unit = {},
     onRequestAuthScreen: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -334,8 +372,6 @@ fun MadarApp(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     LaunchedEffect(initialAuthSuccess?.uid) {
         val authSuccess = initialAuthSuccess
@@ -508,10 +544,7 @@ fun MadarApp(
                             isSignedIn = isSignedIn,
                             onSignOutClick = {
                                 if (isSignedIn) {
-                                    signOutFromMadar(
-                                        credentialManager = credentialManager,
-                                        scope = scope
-                                    )
+                                    onSignOut()
                                 } else {
                                     onRequestAuthScreen()
                                 }
@@ -553,7 +586,18 @@ fun MadarApp(
                                     onPublishTrendGlobally = viewModel::publishTrendGlobally,
                                     onRunGlobalAutoPublishNow = viewModel::runGlobalAutoPublishCycleNow,
                                     onTogglePreferredTopic = viewModel::togglePreferredTopic,
-                                    onRefreshLiveTrendingApi = viewModel::refreshLiveTrendingContent
+                                    onRefreshLiveTrendingApi = viewModel::refreshLiveTrendingContent,
+                                    onSelectNewsRegion = viewModel::selectNewsRegion,
+                                    onSelectNewsSource = viewModel::selectNewsSource,
+                                    onSelectNewsSortOrder = viewModel::selectNewsSortOrder,
+                                    onRefreshNewsRss = viewModel::refreshNewsRssFeeds,
+                                    onOpenRssArticleUrl = { article ->
+                                        viewModel.openRssArticleExternal(article, context)
+                                    },
+                                    onPublishRssArticle = viewModel::openShareSheetForRssArticle,
+                                    onOpenRssArticleDetails = { article ->
+                                        navController.navigate(Routes.detail(article.id))
+                                    }
                                 )
                             }
 
@@ -594,13 +638,29 @@ fun MadarApp(
                                     onRunGlobalAutoPublishNow = viewModel::runGlobalAutoPublishCycleNow,
                                     onTogglePushNotifications = viewModel::setPushNotificationsEnabled,
                                     onSendInstantGlobalAlert = viewModel::sendInstantGlobalAlertNow,
-                                    onNotificationPermissionDenied = viewModel::onNotificationPermissionDenied
+                                    onNotificationPermissionDenied = viewModel::onNotificationPermissionDenied,
+                                    onPublishToNewsPlatform = { newsSource ->
+                                        viewModel.publishStudioToNewsPlatform(newsSource, context)
+                                    },
+                                    onPublishToSelectedNewsPlatforms = { newsSources ->
+                                        viewModel.publishStudioToSelectedNewsPlatforms(newsSources, context)
+                                    }
                                 )
                             }
 
                             composable(Routes.IMPACT) {
                                 ImpactScreen(
                                     uiState = uiState,
+                                    isSignedIn = isSignedIn,
+                                    userEmail = userEmail,
+                                    hasSavedSessionToken = hasSavedSessionToken,
+                                    onSignOutOrSwitchAccount = {
+                                        if (isSignedIn) {
+                                            onSignOut()
+                                        } else {
+                                            onRequestAuthScreen()
+                                        }
+                                    },
                                     onOpenItem = { item ->
                                         navController.navigate(Routes.detail(item.id))
                                     },
@@ -683,6 +743,10 @@ fun MadarApp(
             },
             onQueueBackgroundPublish = { platform, caption ->
                 viewModel.queueAsyncPublishItem(shareTarget, platform, caption)
+                viewModel.dismissShareSheet()
+            },
+            onShareToNewsPlatform = { newsSource, caption ->
+                viewModel.publishItemToNewsPlatform(shareTarget, newsSource, caption, context)
                 viewModel.dismissShareSheet()
             },
             onShareSystem = { caption ->

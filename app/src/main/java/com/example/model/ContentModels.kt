@@ -14,7 +14,31 @@ enum class TopicCategory {
     CULTURE,
     INNOVATION,
     NATURE,
-    COMMUNITY
+    COMMUNITY;
+
+    fun label(language: GlobalLanguage): String = when (language) {
+        GlobalLanguage.ARABIC -> when (this) {
+            ALL -> "الكل"
+            CULTURE -> "الثقافة والتراث"
+            INNOVATION -> "الابتكار والتقنية"
+            NATURE -> "الطبيعة والبيئة"
+            COMMUNITY -> "التواصل العالمي"
+        }
+        GlobalLanguage.PERSIAN -> when (this) {
+            ALL -> "همه"
+            CULTURE -> "فرهنگ و میراث"
+            INNOVATION -> "نوآوری و فناوری"
+            NATURE -> "طبیعت و محیط‌زیست"
+            COMMUNITY -> "جامعه جهانی"
+        }
+        else -> when (this) {
+            ALL -> "All"
+            CULTURE -> "Culture"
+            INNOVATION -> "Innovation"
+            NATURE -> "Nature"
+            COMMUNITY -> "Community"
+        }
+    }
 }
 
 enum class GlobalLanguage(

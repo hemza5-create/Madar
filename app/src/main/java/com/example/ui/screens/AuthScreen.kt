@@ -128,10 +128,16 @@ fun onGoogleSignInClicked(
 fun signOutFromMadar(
     credentialManager: CredentialManager,
     scope: CoroutineScope,
+    sessionTokenManager: com.example.auth.SessionTokenManager? = null,
     onSignOutComplete: () -> Unit = {}
 ) {
     scope.launch {
         withContext(NonCancellable) {
+            try {
+                sessionTokenManager?.clearSession()
+            } catch (e: Exception) {
+                Log.w("Auth", "Failed to clear saved session token: ${e.message}")
+            }
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
@@ -148,6 +154,8 @@ fun signOutFromMadar(
 fun AuthScreen(
     language: GlobalLanguage,
     isDark: Boolean,
+    justSignedOut: Boolean = false,
+    onConsumeSignedOutNotice: () -> Unit = {},
     onCycleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
     onAuthSuccess: (AuthFlowUiState.Success?) -> Unit,
@@ -157,16 +165,33 @@ fun AuthScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val sessionTokenManager = remember(context) {
+        com.example.auth.SessionTokenManager(context.applicationContext)
+    }
     val strings = AppStrings.of(language)
     val isRtl = language.isRtl
 
-    var authState by remember { mutableStateOf<AuthFlowUiState>(AuthFlowUiState.CheckingSilentSession) }
+    var authState by remember {
+        mutableStateOf<AuthFlowUiState>(
+            if (justSignedOut) AuthFlowUiState.Idle else AuthFlowUiState.CheckingSilentSession
+        )
+    }
     var silentCheckJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(Unit) {
+        if (justSignedOut) {
+            silentCheckJob?.cancel()
+            silentCheckJob = null
+            authState = AuthFlowUiState.Idle
+            return@LaunchedEffect
+        }
         val job = launch {
             val result = try {
-                FirebaseAuthCoordinator.attemptSilentSignIn(context, credentialManager)
+                FirebaseAuthCoordinator.attemptSilentSignIn(
+                    context = context,
+                    credentialManager = credentialManager,
+                    sessionTokenManager = sessionTokenManager
+                )
             } catch (e: CancellationException) {
                 throw e
             }
@@ -181,6 +206,7 @@ fun AuthScreen(
     }
 
     val startFirebaseAuthFlow: (AuthActionMode) -> Unit = { mode ->
+        onConsumeSignedOutNotice()
         silentCheckJob?.cancel()
         silentCheckJob = null
         authState = AuthFlowUiState.Authenticating(mode)
@@ -189,7 +215,8 @@ fun AuthScreen(
                 context = context,
                 credentialManager = credentialManager,
                 mode = mode,
-                language = language
+                language = language,
+                sessionTokenManager = sessionTokenManager
             )
             authState = outcome
             if (outcome is AuthFlowUiState.Success) {
@@ -350,6 +377,40 @@ fun AuthScreen(
                     }
                 }
 
+                AnimatedVisibility(visible = justSignedOut && authState is AuthFlowUiState.Idle) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_signed_out_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = if (isRtl) {
+                                    "تم تسجيل الخروج ومسح رمز الدخول محلياً. يمكنك العودة بنفس الحساب أو اختيار حساب آخر."
+                                } else {
+                                    "Signed out and cleared local session token. Sign back in or switch accounts."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+
                 AnimatedVisibility(visible = authState is AuthFlowUiState.Success) {
                     val success = authState as? AuthFlowUiState.Success
                     if (success != null) {
@@ -473,7 +534,7 @@ fun AuthScreen(
                 // Sign In Button -> Bound to FirebaseAuthCoordinator (AuthActionMode.SIGN_IN)
                 Button(
                     onClick = { startFirebaseAuthFlow(AuthActionMode.SIGN_IN) },
-                    enabled = !isAuthenticating && authState !is AuthFlowUiState.Success,
+                    enabled = !isAuthenticating,
                     shape = RoundedCornerShape(16.dp),
                     contentPadding = PaddingValues(vertical = 14.dp, horizontal = 20.dp),
                     colors = ButtonDefaults.buttonColors(

@@ -19,16 +19,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +56,10 @@ import com.example.ui.components.surfaceTintColor
 @Composable
 fun ImpactScreen(
     uiState: MadarUiState,
+    isSignedIn: Boolean = false,
+    userEmail: String = "",
+    hasSavedSessionToken: Boolean = false,
+    onSignOutOrSwitchAccount: () -> Unit = {},
     onOpenItem: (MediaContentItem) -> Unit,
     onOpenShareSheet: (MediaContentItem) -> Unit,
     modifier: Modifier = Modifier
@@ -74,6 +84,98 @@ fun ImpactScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Active Session & Account Switch Card
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("session_account_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.VerifiedUser,
+                            contentDescription = null,
+                            tint = if (isSignedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isSignedIn) {
+                                    uiState.defaultAuthorName.ifBlank {
+                                        userEmail.ifBlank { if (isArabic) "حساب متصل" else "Connected Account" }
+                                    }
+                                } else {
+                                    if (isArabic) "وضع التصفح كزائر" else "Guest Session"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = when {
+                                    isSignedIn && hasSavedSessionToken -> if (isArabic) {
+                                        "الجلسة نشطة • رمز الدخول محفوظ محلياً للبقاء متصلاً"
+                                    } else {
+                                        "Active session • Auth token stored locally"
+                                    }
+                                    isSignedIn -> if (isArabic) {
+                                        "الجلسة نشطة عبر Firebase Auth"
+                                    } else {
+                                        "Active Firebase Auth session"
+                                    }
+                                    else -> if (isArabic) {
+                                        "سجّل الدخول لحفظ رمز جلستك ومزامنة حسابك"
+                                    } else {
+                                        "Sign in to persist your session token"
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onSignOutOrSwitchAccount,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSignedIn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (isSignedIn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag(if (isSignedIn) "impact_sign_out_button" else "impact_sign_in_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isSignedIn) Icons.AutoMirrored.Filled.Logout else Icons.Filled.Login,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isSignedIn) {
+                                if (isArabic) "تسجيل الخروج أو تبديل الحساب" else "Sign Out or Switch Account"
+                            } else {
+                                if (isArabic) "تسجيل الدخول لفتح الجلسة" else "Sign In to Open Session"
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
             // Top KPI Summary Row
             Row(
                 modifier = Modifier.fillMaxWidth(),

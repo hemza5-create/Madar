@@ -92,6 +92,7 @@ import com.example.model.ContentType
 import com.example.model.GlobalLanguage
 import com.example.model.MediaContentItem
 import com.example.model.SocialPlatform
+import com.example.news.NewsPublisherSource
 import com.example.sharing.SocialShareManager
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.FacebookBlue
@@ -527,6 +528,7 @@ fun DirectShareBottomSheet(
     onShareToPlatform: (SocialPlatform, String) -> Unit,
     onShareViaWebLink: (SocialPlatform, String) -> Unit = { _, _ -> },
     onQueueBackgroundPublish: (SocialPlatform, String) -> Unit = { _, _ -> },
+    onShareToNewsPlatform: (NewsPublisherSource, String) -> Unit = { _, _ -> },
     onShareSystem: (String) -> Unit,
     onCopyMessage: (String) -> Unit
 ) {
@@ -763,6 +765,13 @@ fun DirectShareBottomSheet(
                     )
                 }
             }
+
+            NewsPlatformsQuickPublishRow(
+                language = language,
+                onSelectSource = { newsSource ->
+                    onShareToNewsPlatform(newsSource, captionText)
+                }
+            )
 
             OutlinedButton(
                 onClick = { onShareViaWebLink(selectedPlatform, captionText) },

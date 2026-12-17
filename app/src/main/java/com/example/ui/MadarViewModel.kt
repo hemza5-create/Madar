@@ -40,6 +40,24 @@ import com.example.sync.GlobalAutoPublishFormatter
 import com.example.sync.GlobalAutoPublishScheduler
 import com.example.sync.SocialAutomationScheduler
 import com.example.sync.SyncCompletionEvent
+import com.example.news.LocalNewsProcessor
+import com.example.news.NewsDataOrigin
+import com.example.news.NewsPipelineTelemetry
+import com.example.news.NewsPlatformCredentialsConfig
+import com.example.news.NewsPlatformIntegrationStatus
+import com.example.news.NewsPlatformPublisher
+import com.example.news.NewsPublishOutcome
+import com.example.news.NewsPublishRecord
+import com.example.news.NewsPublishRequest
+import com.example.news.NewsPublisherSource
+import com.example.news.NewsRegionGroup
+import com.example.news.NewsRepositoryCoordinator
+import com.example.news.NewsRssParser
+import com.example.news.NewsRssUiState
+import com.example.news.NewsSortOrder
+import com.example.news.NewsSourceFeedStatus
+import com.example.news.ProcessedNewsArticle
+import com.example.news.RssNewsArticle
 import com.example.notifications.GlobalNotificationManager
 import com.example.recommendations.RecommendedFeedItem
 import com.example.recommendations.SmartRecommendationEngine
@@ -116,6 +134,12 @@ data class MadarUiState(
     val recommendedItems: List<RecommendedFeedItem> = emptyList(),
     val isFetchingTrendingApi: Boolean = false,
     val liveTrendingCount: Int = 0,
+    val newsRssState: NewsRssUiState = NewsRssUiState.Loading,
+    val selectedNewsRegion: NewsRegionGroup? = null,
+    val selectedNewsSource: NewsPublisherSource? = null,
+    val selectedNewsSortOrder: NewsSortOrder = NewsSortOrder.SMART_RANKED,
+    val newsPlatformIntegrations: List<NewsPlatformIntegrationStatus> = NewsPlatformCredentialsConfig.integrationStatuses(),
+    val recentNewsDispatches: List<NewsPublishRecord> = emptyList(),
     val snackbarMessage: String? = null
 ) {
     val language: GlobalLanguage get() = persisted.language
@@ -173,20 +197,36 @@ class MadarViewModel(
     private val socialLibrary = UnifiedSocialLibrary()
     private val trendsRepo = GlobalTrendsRepository()
     private val trendingContentRepo = TrendingContentRepository()
+    private val newsCoordinator = NewsRepositoryCoordinator(appContext)
+    private val newsPublisher = NewsPlatformPublisher()
     private val _globalTrendsState = MutableStateFlow<GlobalTrendsUiState>(GlobalTrendsUiState.Loading)
     private val _liveTrendingItems = MutableStateFlow<List<MediaContentItem>>(emptyList())
     private val _isFetchingTrendingApi = MutableStateFlow(false)
+    private val _rawProcessedNews = MutableStateFlow<List<ProcessedNewsArticle>>(emptyList())
+    private val _newsSourceStatuses = MutableStateFlow<List<NewsSourceFeedStatus>>(emptyList())
+    private val _newsTelemetry = MutableStateFlow(NewsPipelineTelemetry())
+    private val _isNewsRefreshing = MutableStateFlow(false)
+    private val _newsError = MutableStateFlow<Pair<String, String>?>(null)
+    private val _newsRssState = MutableStateFlow<NewsRssUiState>(NewsRssUiState.Loading)
+    private val _selectedNewsRegion = MutableStateFlow<NewsRegionGroup?>(null)
+    private val _selectedNewsSource = MutableStateFlow<NewsPublisherSource?>(null)
+    private val _selectedNewsSortOrder = MutableStateFlow(NewsSortOrder.SMART_RANKED)
+    private val _rssNewsItems = MutableStateFlow<List<MediaContentItem>>(emptyList())
+    private val _recentNewsDispatches = MutableStateFlow<List<NewsPublishRecord>>(emptyList())
     private val publishQueueFlow = SocialAutomationScheduler.observeQueue(appContext)
 
     private var previewRenderJob: Job? = null
     private var trendsFetchJob: Job? = null
     private var liveContentFetchJob: Job? = null
+    private var newsRssFetchJob: Job? = null
     private var lastRecordedSearchKeyword = ""
 
     init {
         refreshStudioSourcePreview()
         refreshGlobalTrends()
         refreshLiveTrendingContent()
+        observeNewsCacheAndPipeline()
+        refreshNewsRssFeeds()
 
         viewModelScope.launch {
             prefsRepo.userState
@@ -353,20 +393,55 @@ class MadarViewModel(
         val workerSync: WorkerSyncSnapshot
     )
 
+    private data class NewsFeedBundle(
+        val rssState: NewsRssUiState,
+        val selectedRegion: NewsRegionGroup?,
+        val selectedSource: NewsPublisherSource?,
+        val selectedSortOrder: NewsSortOrder,
+        val rssItems: List<MediaContentItem>,
+        val recentDispatches: List<NewsPublishRecord>
+    )
+
     private data class AutomationBundle(
         val publishQueue: List<PublishJobEntity>,
         val trendsState: GlobalTrendsUiState,
         val liveTrendingItems: List<MediaContentItem>,
-        val isFetchingTrendingApi: Boolean
+        val isFetchingTrendingApi: Boolean,
+        val newsBundle: NewsFeedBundle
     )
+
+    private val newsSelectionFlow = combine(
+        _selectedNewsRegion,
+        _selectedNewsSource,
+        _selectedNewsSortOrder
+    ) { selectedRegion, selectedSource, selectedSort ->
+        Triple(selectedRegion, selectedSource, selectedSort)
+    }
+
+    private val newsBundleFlow = combine(
+        _newsRssState,
+        newsSelectionFlow,
+        _rssNewsItems,
+        _recentNewsDispatches
+    ) { rssState, selection, rssItems, recentDispatches ->
+        NewsFeedBundle(
+            rssState = rssState,
+            selectedRegion = selection.first,
+            selectedSource = selection.second,
+            selectedSortOrder = selection.third,
+            rssItems = rssItems,
+            recentDispatches = recentDispatches
+        )
+    }
 
     private val automationBundleFlow = combine(
         publishQueueFlow,
         _globalTrendsState,
         _liveTrendingItems,
-        _isFetchingTrendingApi
-    ) { publishQueue, trendsState, liveTrendingItems, isFetchingTrendingApi ->
-        AutomationBundle(publishQueue, trendsState, liveTrendingItems, isFetchingTrendingApi)
+        _isFetchingTrendingApi,
+        newsBundleFlow
+    ) { publishQueue, trendsState, liveTrendingItems, isFetchingTrendingApi, newsBundle ->
+        AutomationBundle(publishQueue, trendsState, liveTrendingItems, isFetchingTrendingApi, newsBundle)
     }
 
     val uiState: StateFlow<MadarUiState> = combine(
@@ -377,6 +452,7 @@ class MadarViewModel(
         automationBundleFlow
     ) { persisted, filters, composer, cloud, automation ->
         val publishQueue = automation.publishQueue
+        val newsBundle = automation.newsBundle
         val subsSnap = cloud.subs
         val syncSnap = cloud.syncRec
         val workerSync = cloud.workerSync
@@ -397,7 +473,7 @@ class MadarViewModel(
             null
         }
 
-        val combinedItems = userSubmissions + automation.liveTrendingItems + ContentCatalog.items
+        val combinedItems = userSubmissions + newsBundle.rssItems + automation.liveTrendingItems + ContentCatalog.items
         val liveTrendTopics = (automation.trendsState as? GlobalTrendsUiState.Loaded)
             ?.trends
             ?.map { it.topTopic }
@@ -467,6 +543,12 @@ class MadarViewModel(
             recommendedItems = recommendedItems,
             isFetchingTrendingApi = automation.isFetchingTrendingApi,
             liveTrendingCount = automation.liveTrendingItems.size,
+            newsRssState = newsBundle.rssState,
+            selectedNewsRegion = newsBundle.selectedRegion,
+            selectedNewsSource = newsBundle.selectedSource,
+            selectedNewsSortOrder = newsBundle.selectedSortOrder,
+            newsPlatformIntegrations = NewsPlatformCredentialsConfig.integrationStatuses(),
+            recentNewsDispatches = newsBundle.recentDispatches,
             snackbarMessage = composer.snackbar
         )
     }.stateIn(
@@ -1421,6 +1503,364 @@ class MadarViewModel(
                 if (isArabic) "تم تجهيز المحتوى والوسوم في نافذة المشاركة" else "Media & caption ready in System Share"
         }
         _snackbarMessage.value = msg
+    }
+
+    private fun observeNewsCacheAndPipeline() {
+        // 1. Instant local SQLite cache hydration on startup
+        viewModelScope.launch {
+            val cached = newsCoordinator.loadInitialCacheSnapshot()
+            if (cached.isNotEmpty() && _rawProcessedNews.value.isEmpty()) {
+                _rawProcessedNews.value = cached
+                _newsTelemetry.value = NewsPipelineTelemetry(
+                    dataOrigin = NewsDataOrigin.LOCAL_CACHE,
+                    cachedArticleCount = cached.size,
+                    localProcessingMs = 1L,
+                    lastSyncedEpochMillis = cached.maxOfOrNull { it.cachedAtEpochMillis } ?: System.currentTimeMillis()
+                )
+            }
+            newsCoordinator.observeCachedProcessedArticles().collect { roomItems ->
+                if (roomItems.isNotEmpty()) {
+                    _rawProcessedNews.value = roomItems
+                }
+            }
+        }
+
+        // 2. Background off-UI-thread filtering, classification scoring, and sorting pipeline
+        viewModelScope.launch {
+            val criteriaFlow = combine(
+                _selectedNewsSortOrder,
+                _selectedNewsRegion,
+                _selectedNewsSource,
+                prefsRepo.userState.map { it.preferredTopics }.distinctUntilChanged(),
+                _searchQuery
+            ) { sortOrder, region, source, preferredTopics, query ->
+                NewsCriteria(sortOrder, region, source, preferredTopics, query)
+            }
+
+            val rawStateFlow = combine(
+                _rawProcessedNews,
+                _newsSourceStatuses,
+                _newsTelemetry,
+                _isNewsRefreshing,
+                _newsError
+            ) { rawItems, statuses, telemetry, isRefreshing, err ->
+                NewsRawState(rawItems, statuses, telemetry, isRefreshing, err)
+            }
+
+            combine(rawStateFlow, criteriaFlow) { raw, criteria ->
+                raw to criteria
+            }.collect { (raw, criteria) ->
+                if (raw.rawItems.isEmpty()) {
+                    _newsRssState.value = when {
+                        raw.error != null -> NewsRssUiState.Error(
+                            messageAr = raw.error.first,
+                            messageEn = raw.error.second
+                        )
+                        else -> NewsRssUiState.Loading
+                    }
+                    return@collect
+                }
+
+                val startNs = System.nanoTime()
+                val keywords = criteria.searchQuery
+                    .split(Regex("\\s+"))
+                    .map { it.trim().lowercase() }
+                    .filter { it.length >= 2 }
+
+                val sortedProcessed = LocalNewsProcessor.filterAndSort(
+                    items = raw.rawItems,
+                    sortOrder = criteria.sortOrder,
+                    selectedRegion = criteria.region,
+                    selectedSource = criteria.source,
+                    preferredTopics = criteria.preferredTopics,
+                    searchKeywords = keywords
+                )
+                val sortMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+
+                val effectiveStatuses = raw.statuses.ifEmpty {
+                    val countsBySource = raw.rawItems.groupingBy { it.article.source }.eachCount()
+                    NewsPublisherSource.entries.map { src ->
+                        val count = countsBySource[src] ?: 0
+                        NewsSourceFeedStatus(
+                            source = src,
+                            activeFeedUrl = "cache://madar_news_cache.db",
+                            articleCount = count,
+                            isSuccess = count > 0
+                        )
+                    }
+                }
+
+                val updatedTelemetry = raw.telemetry.copy(
+                    cachedArticleCount = raw.rawItems.size,
+                    localProcessingMs = if (raw.telemetry.localProcessingMs > 0L) raw.telemetry.localProcessingMs else sortMs
+                )
+
+                val plainArticles = sortedProcessed.map { it.article }
+                _rssNewsItems.value = raw.rawItems.map { processed ->
+                    NewsRssParser.toMediaContentItem(processed.article).copy(
+                        category = processed.topicCategory
+                    )
+                }
+                _newsRssState.value = NewsRssUiState.Loaded(
+                    articles = plainArticles,
+                    sourceStatuses = effectiveStatuses,
+                    lastUpdatedEpochMillis = updatedTelemetry.lastSyncedEpochMillis.takeIf { it > 0L }
+                        ?: System.currentTimeMillis(),
+                    isRefreshing = raw.isRefreshing,
+                    processedArticles = sortedProcessed,
+                    telemetry = updatedTelemetry
+                )
+            }
+        }
+    }
+
+    private data class NewsCriteria(
+        val sortOrder: NewsSortOrder,
+        val region: NewsRegionGroup?,
+        val source: NewsPublisherSource?,
+        val preferredTopics: Set<TopicCategory>,
+        val searchQuery: String
+    )
+
+    private data class NewsRawState(
+        val rawItems: List<ProcessedNewsArticle>,
+        val statuses: List<NewsSourceFeedStatus>,
+        val telemetry: NewsPipelineTelemetry,
+        val isRefreshing: Boolean,
+        val error: Pair<String, String>?
+    )
+
+    fun selectNewsRegion(region: NewsRegionGroup?) {
+        _selectedNewsRegion.value = region
+        val currentSource = _selectedNewsSource.value
+        if (region != null && currentSource != null && currentSource.regionGroup != region) {
+            _selectedNewsSource.value = null
+        }
+    }
+
+    fun selectNewsSource(source: NewsPublisherSource?) {
+        _selectedNewsSource.value = source
+        if (source != null) {
+            _selectedNewsRegion.value = source.regionGroup
+        }
+    }
+
+    fun selectNewsSortOrder(order: NewsSortOrder) {
+        _selectedNewsSortOrder.value = order
+    }
+
+    fun refreshNewsRssFeeds() {
+        newsRssFetchJob?.cancel()
+        newsRssFetchJob = viewModelScope.launch {
+            _isNewsRefreshing.value = true
+            _newsError.value = null
+            val currentPrefs = uiState.value.persisted
+            val keywords = uiState.value.searchQuery
+                .split(Regex("\\s+"))
+                .map { it.trim().lowercase() }
+                .filter { it.length >= 2 }
+
+            val result = newsCoordinator.refreshAndCache(
+                preferredTopics = currentPrefs.preferredTopics,
+                searchKeywords = keywords,
+                maxItemsPerSource = 4
+            )
+
+            if (result.isSuccess) {
+                val payload = result.getOrThrow()
+                _newsSourceStatuses.value = payload.sourceStatuses
+                _newsTelemetry.value = payload.telemetry
+                _rawProcessedNews.value = payload.processedArticles
+            } else if (_rawProcessedNews.value.isEmpty()) {
+                _newsError.value =
+                    "تعذر تحميل الأخبار من السيرفر أو خلاصات RSS. تحقق من الشبكة وأعد المحاولة." to
+                        "Unable to reach news server or RSS feeds right now. Check connection and retry."
+            }
+            _isNewsRefreshing.value = false
+        }
+    }
+
+    fun openRssArticleExternal(article: RssNewsArticle, hostContext: Context = appContext) {
+        val opened = NewsPlatformPublisher.openExternalUrl(hostContext, article.link)
+        if (!opened) {
+            val isRtl = uiState.value.language.isRtl
+            _snackbarMessage.value = if (isRtl) {
+                "تعذر فتح رابط المقال في المتصفح"
+            } else {
+                "Could not open article link in browser"
+            }
+        }
+    }
+
+    fun openShareSheetForRssArticle(article: RssNewsArticle) {
+        val matched = _rssNewsItems.value.firstOrNull { it.id == article.id }
+            ?: NewsRssParser.toMediaContentItem(article)
+        _shareTargetItem.value = matched
+    }
+
+    fun publishStudioToNewsPlatform(source: NewsPublisherSource, hostContext: Context = appContext) {
+        viewModelScope.launch {
+            val language = uiState.value.language
+            val draft = _studioDraft.value
+            val isRtl = language.isRtl
+            val title = draft.title.ifBlank {
+                if (isRtl) "رسالة إخبارية من تطبيق مدار" else "Global News Dispatch via Madar"
+            }
+            val body = draft.body.ifBlank {
+                if (isRtl) "تغطية وقصة ميدانية مشتركة عبر منصة مدار العالمية." else "Field dispatch and community report via Madar Global."
+            }
+            val hashtags = draft.hashtags.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val outcome = newsPublisher.publishToNewsPlatform(
+                context = hostContext,
+                request = NewsPublishRequest(
+                    source = source,
+                    title = title,
+                    summary = body.take(180),
+                    body = body,
+                    author = defaultAuthorName.ifBlank { "Madar Contributor" },
+                    hashtags = hashtags,
+                    languageCode = language.code,
+                    referenceUrl = "https://madar.global/studio"
+                ),
+                language = language,
+                openPortalIfNoWebhook = true
+            )
+            recordNewsDispatchOutcome(title, outcome)
+        }
+    }
+
+    fun publishStudioToSelectedNewsPlatforms(
+        sources: List<NewsPublisherSource>,
+        hostContext: Context = appContext
+    ) {
+        if (sources.isEmpty()) return
+        viewModelScope.launch {
+            val language = uiState.value.language
+            val draft = _studioDraft.value
+            val isRtl = language.isRtl
+            val title = draft.title.ifBlank {
+                if (isRtl) "رسالة إخبارية من تطبيق مدار" else "Global News Dispatch via Madar"
+            }
+            val body = draft.body.ifBlank {
+                if (isRtl) "تغطية وقصة ميدانية مشتركة عبر منصة مدار العالمية." else "Field dispatch and community report via Madar Global."
+            }
+            val hashtags = draft.hashtags.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val outcomes = newsPublisher.publishToMultiplePlatforms(
+                context = hostContext,
+                sources = sources,
+                requestTemplate = { src ->
+                    NewsPublishRequest(
+                        source = src,
+                        title = title,
+                        summary = body.take(180),
+                        body = body,
+                        author = defaultAuthorName.ifBlank { "Madar Contributor" },
+                        hashtags = hashtags,
+                        languageCode = language.code,
+                        referenceUrl = "https://madar.global/studio"
+                    )
+                },
+                language = language,
+                openPortalForPrimaryFallback = sources.size == 1
+            )
+            val records = outcomes.map { outcome -> toNewsPublishRecord(title, outcome) }
+            _recentNewsDispatches.update { (records.reversed() + it).take(12) }
+
+            val apiSuccessCount = outcomes.count { it is NewsPublishOutcome.PublishedViaWebhook }
+            val bridgeCount = outcomes.count { it is NewsPublishOutcome.DispatchedViaEditorialBridge }
+            _snackbarMessage.value = if (isRtl) {
+                if (apiSuccessCount > 0) {
+                    "تم إرسال المحتوى إلى $apiSuccessCount منصة عبر API وتجهيز $bridgeCount صياغة تحريرية"
+                } else {
+                    "تم تجهيز ونسخ النشرة التحريرية لإرسالها إلى ${sources.size} منصات إخبارية"
+                }
+            } else {
+                if (apiSuccessCount > 0) {
+                    "Published to $apiSuccessCount news APIs & prepared $bridgeCount editorial dispatches"
+                } else {
+                    "Formatted & copied news dispatch across ${sources.size} global news platforms"
+                }
+            }
+        }
+    }
+
+    fun publishItemToNewsPlatform(
+        item: MediaContentItem,
+        source: NewsPublisherSource,
+        customCaption: String,
+        hostContext: Context = appContext
+    ) {
+        viewModelScope.launch {
+            val language = uiState.value.language
+            val title = item.title.get(language)
+            val outcome = newsPublisher.publishToNewsPlatform(
+                context = hostContext,
+                request = NewsPublishRequest(
+                    source = source,
+                    title = title,
+                    summary = item.summary.get(language),
+                    body = customCaption.ifBlank { item.fullStory.get(language) },
+                    author = item.author.get(language),
+                    hashtags = item.hashtags,
+                    languageCode = language.code,
+                    referenceUrl = item.externalSourceUrl ?: "https://madar.global/story/${item.id}"
+                ),
+                language = language,
+                openPortalIfNoWebhook = true
+            )
+            recordNewsDispatchOutcome(title, outcome)
+        }
+    }
+
+    private fun recordNewsDispatchOutcome(title: String, outcome: NewsPublishOutcome) {
+        val isRtl = uiState.value.language.isRtl
+        val record = toNewsPublishRecord(title, outcome)
+        _recentNewsDispatches.update { (listOf(record) + it).take(12) }
+        _snackbarMessage.value = when (outcome) {
+            is NewsPublishOutcome.PublishedViaWebhook ->
+                if (isRtl) outcome.messageAr else outcome.messageEn
+            is NewsPublishOutcome.DispatchedViaEditorialBridge ->
+                if (isRtl) outcome.messageAr else outcome.messageEn
+            is NewsPublishOutcome.Failed ->
+                if (isRtl) {
+                    "تعذر النشر إلى ${outcome.source.labelAr}: ${outcome.errorMessage}"
+                } else {
+                    "Publish failed for ${outcome.source.labelEn}: ${outcome.errorMessage}"
+                }
+        }
+    }
+
+    private fun toNewsPublishRecord(title: String, outcome: NewsPublishOutcome): NewsPublishRecord {
+        val now = System.currentTimeMillis()
+        return when (outcome) {
+            is NewsPublishOutcome.PublishedViaWebhook -> NewsPublishRecord(
+                id = "${now}_${outcome.source.id}",
+                source = outcome.source,
+                title = title,
+                viaWebhookApi = true,
+                statusDetailAr = outcome.messageAr,
+                statusDetailEn = outcome.messageEn,
+                timestampEpochMillis = now
+            )
+            is NewsPublishOutcome.DispatchedViaEditorialBridge -> NewsPublishRecord(
+                id = "${now}_${outcome.source.id}",
+                source = outcome.source,
+                title = title,
+                viaWebhookApi = false,
+                statusDetailAr = outcome.messageAr,
+                statusDetailEn = outcome.messageEn,
+                timestampEpochMillis = now
+            )
+            is NewsPublishOutcome.Failed -> NewsPublishRecord(
+                id = "${now}_${outcome.source.id}",
+                source = outcome.source,
+                title = title,
+                viaWebhookApi = false,
+                statusDetailAr = "فشل الإرسال: ${outcome.errorMessage}",
+                statusDetailEn = "Failed: ${outcome.errorMessage}",
+                timestampEpochMillis = now
+            )
+        }
     }
 
     companion object {

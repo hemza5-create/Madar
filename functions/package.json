@@ -1,0 +1,20 @@
+{
+  "name": "madar-cloud-functions",
+  "version": "1.0.0",
+  "description": "Scheduled Node.js Firebase Cloud Functions using rss-parser to harvest global RSS feeds and deduplicate into Firestore.",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "test": "node --test test/rssIngestor.test.js",
+    "serve": "firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.2",
+    "firebase-functions": "^6.3.2",
+    "rss-parser": "^3.13.0"
+  },
+  "private": true
+}
