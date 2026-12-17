@@ -170,4 +170,34 @@ class FirebaseAuthCoordinatorTest {
         assertEquals("uid_beta", savedB?.uid)
         assertEquals("jwt_token_beta_456", savedB?.authToken)
     }
+
+    @Test
+    fun classifyAuthError_mapsUnsupportedCredentialProviderToConfiguration() {
+        val state = FirebaseAuthCoordinator.classifyAuthError(
+            exception = androidx.credentials.exceptions.GetCredentialUnsupportedException("Credential manager unsupported"),
+            mode = AuthActionMode.SIGN_IN,
+            language = GlobalLanguage.ARABIC
+        )
+
+        assertEquals(AuthErrorKind.CONFIGURATION, state.kind)
+        assertEquals(AuthActionMode.SIGN_IN, state.mode)
+        assertTrue(state.message.contains("Google"))
+    }
+
+    @Test
+    fun mapLocalizedErrorMessage_handlesFirebaseAuthCredentialAndRateLimitCodes() {
+        val invalidCredAr = FirebaseAuthCoordinator.mapLocalizedErrorMessage(
+            kind = AuthErrorKind.FIREBASE_AUTH,
+            rawMessage = "ERROR_INVALID_CREDENTIAL",
+            language = GlobalLanguage.ARABIC
+        )
+        assertTrue(invalidCredAr.contains("غير صحيحة"))
+
+        val tooManyEn = FirebaseAuthCoordinator.mapLocalizedErrorMessage(
+            kind = AuthErrorKind.FIREBASE_AUTH,
+            rawMessage = "ERROR_TOO_MANY_REQUESTS",
+            language = GlobalLanguage.ENGLISH
+        )
+        assertTrue(tooManyEn.contains("Too many", ignoreCase = true))
+    }
 }

@@ -77,6 +77,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -220,69 +221,6 @@ class MadarViewModel(
     private var liveContentFetchJob: Job? = null
     private var newsRssFetchJob: Job? = null
     private var lastRecordedSearchKeyword = ""
-
-    init {
-        refreshStudioSourcePreview()
-        refreshGlobalTrends()
-        refreshLiveTrendingContent()
-        observeNewsCacheAndPipeline()
-        refreshNewsRssFeeds()
-
-        viewModelScope.launch {
-            prefsRepo.userState
-                .map { it.autoRefreshEnabled }
-                .distinctUntilChanged()
-                .collect { enabled ->
-                    BackgroundSyncScheduler.schedulePeriodicRefresh(appContext, enabled = enabled)
-                }
-        }
-
-        viewModelScope.launch {
-            prefsRepo.userState
-                .map { it.globalAutoPublishEnabled to it.globalAutoPublishIntervalHours }
-                .distinctUntilChanged()
-                .collect { (enabled, intervalHours) ->
-                    GlobalAutoPublishScheduler.schedulePeriodicGlobalPublish(
-                        context = appContext,
-                        enabled = enabled,
-                        intervalHours = intervalHours
-                    )
-                }
-        }
-
-        viewModelScope.launch {
-            prefsRepo.userState
-                .map { Triple(it.pushNotificationsEnabled, it.language, it.preferredTopics) }
-                .distinctUntilChanged()
-                .collect { (enabled, lang, preferredTopics) ->
-                    GlobalNotificationManager.syncGlobalFcmSubscriptions(
-                        enabled = enabled,
-                        language = lang,
-                        preferredTopics = preferredTopics
-                    )
-                    if (enabled) {
-                        GlobalNotificationManager.requestFcmToken { token ->
-                            viewModelScope.launch { prefsRepo.setFcmToken(token) }
-                        }
-                    }
-                }
-        }
-
-        viewModelScope.launch {
-            BackgroundSyncScheduler.observeSyncCompletions(appContext).collect { event ->
-                _lastWorkerCompletion.value = event
-                if (currentUserId.isNotBlank() && submissionRepo != null) {
-                    val fetched = submissionRepo.fetchLatestSubmissions(currentUserId)
-                    if (fetched.isSuccess) {
-                        _workerFetchedSubmissions.value = fetched.getOrNull()
-                    }
-                    _streamRefreshEpoch.update { it + 1 }
-                }
-            }
-        }
-
-        BackgroundSyncScheduler.triggerImmediateRefresh(appContext, source = DataRefreshWorker.SOURCE_MANUAL)
-    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val submissionsStream = _streamRefreshEpoch.flatMapLatest {
@@ -473,7 +411,8 @@ class MadarViewModel(
             null
         }
 
-        val combinedItems = userSubmissions + newsBundle.rssItems + automation.liveTrendingItems + ContentCatalog.items
+        val combinedItems = (userSubmissions + newsBundle.rssItems + automation.liveTrendingItems + ContentCatalog.items)
+            .distinctBy { it.id }
         val liveTrendTopics = (automation.trendsState as? GlobalTrendsUiState.Loaded)
             ?.trends
             ?.map { it.topTopic }
@@ -559,6 +498,69 @@ class MadarViewModel(
             defaultAuthorName = defaultAuthorName
         )
     )
+
+    init {
+        refreshStudioSourcePreview()
+        refreshGlobalTrends()
+        refreshLiveTrendingContent()
+        observeNewsCacheAndPipeline()
+        refreshNewsRssFeeds()
+
+        viewModelScope.launch {
+            prefsRepo.userState
+                .map { it.autoRefreshEnabled }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    BackgroundSyncScheduler.schedulePeriodicRefresh(appContext, enabled = enabled)
+                }
+        }
+
+        viewModelScope.launch {
+            prefsRepo.userState
+                .map { it.globalAutoPublishEnabled to it.globalAutoPublishIntervalHours }
+                .distinctUntilChanged()
+                .collect { (enabled, intervalHours) ->
+                    GlobalAutoPublishScheduler.schedulePeriodicGlobalPublish(
+                        context = appContext,
+                        enabled = enabled,
+                        intervalHours = intervalHours
+                    )
+                }
+        }
+
+        viewModelScope.launch {
+            prefsRepo.userState
+                .map { Triple(it.pushNotificationsEnabled, it.language, it.preferredTopics) }
+                .distinctUntilChanged()
+                .collect { (enabled, lang, preferredTopics) ->
+                    GlobalNotificationManager.syncGlobalFcmSubscriptions(
+                        enabled = enabled,
+                        language = lang,
+                        preferredTopics = preferredTopics
+                    )
+                    if (enabled) {
+                        GlobalNotificationManager.requestFcmToken { token ->
+                            viewModelScope.launch { prefsRepo.setFcmToken(token) }
+                        }
+                    }
+                }
+        }
+
+        viewModelScope.launch {
+            BackgroundSyncScheduler.observeSyncCompletions(appContext).collect { event ->
+                _lastWorkerCompletion.value = event
+                if (currentUserId.isNotBlank() && submissionRepo != null) {
+                    val fetched = submissionRepo.fetchLatestSubmissions(currentUserId)
+                    if (fetched.isSuccess) {
+                        _workerFetchedSubmissions.value = fetched.getOrNull()
+                    }
+                    _streamRefreshEpoch.update { it + 1 }
+                }
+            }
+        }
+
+        BackgroundSyncScheduler.triggerImmediateRefresh(appContext, source = DataRefreshWorker.SOURCE_MANUAL)
+    }
 
     fun openSubmitSheet() {
         _submitErrorMessage.value = null
@@ -741,22 +743,22 @@ class MadarViewModel(
             if (result.isSuccess) {
                 val liveItems = result.getOrDefault(emptyList())
                 _liveTrendingItems.value = liveItems
-                val current = uiState.value
-                if (current.persisted.pushNotificationsEnabled) {
-                    val liveTrendTopics = (current.globalTrendsState as? GlobalTrendsUiState.Loaded)
+                val currentPersisted = runCatching { prefsRepo.userState.first() }.getOrNull()
+                if (currentPersisted != null && currentPersisted.pushNotificationsEnabled) {
+                    val liveTrendTopics = (_globalTrendsState.value as? GlobalTrendsUiState.Loaded)
                         ?.trends?.map { it.topTopic }.orEmpty()
                     val topRec = SmartRecommendationEngine.recommendItems(
                         allItems = liveItems,
-                        persisted = current.persisted,
+                        persisted = currentPersisted,
                         liveTrendTopics = liveTrendTopics,
                         maxResults = 1
                     ).firstOrNull()
-                    if (topRec != null && current.persisted.preferredTopics.isNotEmpty()) {
+                    if (topRec != null && currentPersisted.preferredTopics.isNotEmpty()) {
                         GlobalNotificationManager.notifySmartRecommendationMatch(
                             context = appContext,
-                            headline = topRec.item.title.get(current.language),
+                            headline = topRec.item.title.get(currentPersisted.language),
                             matchPercent = topRec.matchScorePercent,
-                            language = current.language
+                            language = currentPersisted.language
                         )
                     }
                 }
@@ -1654,8 +1656,8 @@ class MadarViewModel(
         newsRssFetchJob = viewModelScope.launch {
             _isNewsRefreshing.value = true
             _newsError.value = null
-            val currentPrefs = uiState.value.persisted
-            val keywords = uiState.value.searchQuery
+            val currentPrefs = runCatching { prefsRepo.userState.first() }.getOrDefault(PersistedUserState())
+            val keywords = _searchQuery.value
                 .split(Regex("\\s+"))
                 .map { it.trim().lowercase() }
                 .filter { it.length >= 2 }

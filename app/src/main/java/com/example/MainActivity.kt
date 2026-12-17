@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -105,10 +106,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 
-private object RootRoutes {
-    const val AUTH = "auth"
-    const val SIGN_UP = "signup"
-    const val HOME = "home"
+private enum class RootScreen {
+    AUTH,
+    SIGN_UP,
+    HOME
 }
 
 private object Routes {
@@ -182,12 +183,16 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
     val context = LocalContext.current
     val prefsRepo = remember(context) { PreferencesRepository(context.applicationContext) }
     val sessionTokenManager = remember(context) { SessionTokenManager(context.applicationContext) }
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
     val persisted by prefsRepo.userState.collectAsStateWithLifecycle(initialValue = PersistedUserState())
     val savedSession by sessionTokenManager.sessionFlow.collectAsStateWithLifecycle(initialValue = null)
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
 
-    val rootNavController = rememberNavController()
+    var rootScreen by rememberSaveable {
+        mutableStateOf(if (auth.currentUser != null) RootScreen.HOME else RootScreen.AUTH)
+    }
     var skippedToHome by rememberSaveable { mutableStateOf(false) }
     var justSignedOut by rememberSaveable { mutableStateOf(false) }
     var lastAuthSuccess by remember { mutableStateOf<AuthFlowUiState.Success?>(null) }
@@ -202,16 +207,10 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
         if (activeUser != null) {
             skippedToHome = false
             justSignedOut = false
-            sessionTokenManager.persistFirebaseUser(activeUser)
-            rootNavController.navigate(RootRoutes.HOME) {
-                popUpTo(RootRoutes.AUTH) { inclusive = true }
-                launchSingleTop = true
-            }
-        } else if (!skippedToHome) {
-            rootNavController.navigate(RootRoutes.AUTH) {
-                popUpTo(rootNavController.graph.findStartDestination().id) { inclusive = true }
-                launchSingleTop = true
-            }
+            runCatching { sessionTokenManager.persistFirebaseUser(activeUser) }
+            rootScreen = RootScreen.HOME
+        } else if (rootScreen == RootScreen.HOME && !skippedToHome) {
+            rootScreen = RootScreen.AUTH
         }
     }
 
@@ -225,10 +224,7 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                 sessionTokenManager = sessionTokenManager,
                 auth = auth
             )
-            rootNavController.navigate(RootRoutes.AUTH) {
-                popUpTo(rootNavController.graph.findStartDestination().id) { inclusive = true }
-                launchSingleTop = true
-            }
+            rootScreen = RootScreen.AUTH
         }
     }
 
@@ -237,109 +233,105 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AnimatedCosmicBackdrop(isDark = isDark)
 
-                NavHost(
-                    navController = rootNavController,
-                    startDestination = if (currentUser != null) RootRoutes.HOME else RootRoutes.AUTH,
+                Crossfade(
+                    targetState = rootScreen,
+                    label = "madar_root_screen",
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(1f)
-                ) {
-                    composable(RootRoutes.AUTH) {
-                        AuthScreen(
-                            language = persisted.language,
-                            isDark = isDark,
-                            justSignedOut = justSignedOut,
-                            onConsumeSignedOutNotice = { justSignedOut = false },
-                            onCycleLanguage = {
-                                val entries = GlobalLanguage.entries
-                                val next = entries[(entries.indexOf(persisted.language) + 1) % entries.size]
-                                rootScope.launch { prefsRepo.setLanguage(next) }
-                            },
-                            onToggleTheme = {
-                                rootScope.launch { prefsRepo.setDarkTheme(!isDark) }
-                            },
-                            onAuthSuccess = { successState ->
-                                justSignedOut = false
-                                lastAuthSuccess = successState
-                                rootNavController.navigate(RootRoutes.HOME) {
-                                    popUpTo(RootRoutes.AUTH) { inclusive = true }
-                                    launchSingleTop = true
-                                }
-                            },
-                            onOpenCreateAccount = {
-                                justSignedOut = false
-                                rootNavController.navigate(RootRoutes.SIGN_UP) {
-                                    launchSingleTop = true
-                                }
-                            },
-                            onSkipToHome = {
-                                justSignedOut = false
-                                skippedToHome = true
-                                rootNavController.navigate(RootRoutes.HOME) {
-                                    launchSingleTop = true
-                                }
-                            }
-                        )
-                    }
-
-                    composable(RootRoutes.SIGN_UP) {
-                        SignUpScreen(
-                            language = persisted.language,
-                            onBack = { rootNavController.popBackStack() },
-                            onAuthSuccess = { successState ->
-                                justSignedOut = false
-                                lastAuthSuccess = successState
-                                rootNavController.navigate(RootRoutes.HOME) {
-                                    popUpTo(RootRoutes.AUTH) { inclusive = true }
-                                    launchSingleTop = true
-                                }
-                            }
-                        )
-                    }
-
-                    composable(RootRoutes.HOME) {
-                        val user = currentUser
-                        val uidKey = user?.uid ?: "guest_local"
-                        key(uidKey) {
-                            val viewModel: MadarViewModel = viewModel(
-                                key = uidKey,
-                                factory = viewModelFactory {
-                                    initializer {
-                                        val app = checkNotNull(this[APPLICATION_KEY]) {
-                                            "APPLICATION_KEY missing from CreationExtras"
-                                        }
-                                        val repo = if (user != null) {
-                                            val databaseId = app.getString(R.string.firestore_database_id)
-                                            SubmissionRepository(FirebaseFirestore.getInstance(databaseId))
-                                        } else {
-                                            null
-                                        }
-                                        MadarViewModel(
-                                            app = app,
-                                            currentUserId = user?.uid ?: "",
-                                            defaultAuthorName = user?.displayName ?: "",
-                                            prefsRepo = PreferencesRepository(app.applicationContext),
-                                            submissionRepo = repo
-                                        )
-                                    }
-                                }
-                            )
-                            MadarApp(
-                                viewModel = viewModel,
-                                isSignedIn = user != null,
-                                userEmail = user?.email.orEmpty(),
-                                hasSavedSessionToken = savedSession?.isActive == true,
-                                initialAuthSuccess = lastAuthSuccess,
-                                onConsumeAuthSuccess = { lastAuthSuccess = null },
-                                onSignOut = performFullSignOut,
-                                onRequestAuthScreen = {
-                                    skippedToHome = false
+                ) { screen ->
+                    when (screen) {
+                        RootScreen.AUTH -> {
+                            AuthScreen(
+                                language = persisted.language,
+                                isDark = isDark,
+                                justSignedOut = justSignedOut,
+                                onConsumeSignedOutNotice = { justSignedOut = false },
+                                onCycleLanguage = {
+                                    val entries = GlobalLanguage.entries
+                                    val next = entries[(entries.indexOf(persisted.language) + 1) % entries.size]
+                                    rootScope.launch { prefsRepo.setLanguage(next) }
+                                },
+                                onToggleTheme = {
+                                    rootScope.launch { prefsRepo.setDarkTheme(!isDark) }
+                                },
+                                onAuthSuccess = { successState ->
                                     justSignedOut = false
-                                    rootNavController.navigate(RootRoutes.AUTH) {
-                                        launchSingleTop = true
-                                    }
+                                    skippedToHome = false
+                                    lastAuthSuccess = successState
+                                    rootScreen = RootScreen.HOME
+                                },
+                                onOpenCreateAccount = {
+                                    justSignedOut = false
+                                    rootScreen = RootScreen.SIGN_UP
+                                },
+                                onSkipToHome = {
+                                    justSignedOut = false
+                                    skippedToHome = true
+                                    rootScreen = RootScreen.HOME
                                 }
                             )
+                        }
+
+                        RootScreen.SIGN_UP -> {
+                            SignUpScreen(
+                                language = persisted.language,
+                                onBack = {
+                                    rootScreen = RootScreen.AUTH
+                                },
+                                onAuthSuccess = { successState ->
+                                    justSignedOut = false
+                                    skippedToHome = false
+                                    lastAuthSuccess = successState
+                                    rootScreen = RootScreen.HOME
+                                }
+                            )
+                        }
+
+                        RootScreen.HOME -> {
+                            val user = currentUser
+                            val uidKey = user?.uid ?: "guest_local"
+                            key(uidKey) {
+                                val viewModel: MadarViewModel = viewModel(
+                                    key = uidKey,
+                                    factory = viewModelFactory {
+                                        initializer {
+                                            val app = checkNotNull(this[APPLICATION_KEY]) {
+                                                "APPLICATION_KEY missing from CreationExtras"
+                                            }
+                                            val repo = if (user != null) {
+                                                runCatching {
+                                                    val databaseId = app.getString(R.string.firestore_database_id)
+                                                    SubmissionRepository(FirebaseFirestore.getInstance(databaseId))
+                                                }.getOrNull()
+                                            } else {
+                                                null
+                                            }
+                                            MadarViewModel(
+                                                app = app,
+                                                currentUserId = user?.uid ?: "",
+                                                defaultAuthorName = user?.displayName ?: "",
+                                                prefsRepo = PreferencesRepository(app.applicationContext),
+                                                submissionRepo = repo
+                                            )
+                                        }
+                                    }
+                                )
+                                MadarApp(
+                                    viewModel = viewModel,
+                                    isSignedIn = user != null,
+                                    userEmail = user?.email.orEmpty(),
+                                    hasSavedSessionToken = savedSession?.isActive == true,
+                                    initialAuthSuccess = lastAuthSuccess,
+                                    onConsumeAuthSuccess = { lastAuthSuccess = null },
+                                    onSignOut = performFullSignOut,
+                                    onRequestAuthScreen = {
+                                        skippedToHome = false
+                                        justSignedOut = false
+                                        rootScreen = RootScreen.AUTH
+                                    }
+                                )
+                            }
                         }
                     }
                 }

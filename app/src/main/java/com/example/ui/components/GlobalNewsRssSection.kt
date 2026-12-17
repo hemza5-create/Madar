@@ -526,11 +526,12 @@ fun GlobalNewsRssSection(
                             }
                         }
                     } else {
+                        val uniqueDisplayProcessed = displayProcessed.distinctBy { it.article.id }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(displayProcessed, key = { it.article.id }) { processed ->
+                            items(uniqueDisplayProcessed, key = { it.article.id }) { processed ->
                                 val article = processed.article
                                 RssArticleCard(
                                     processed = processed,

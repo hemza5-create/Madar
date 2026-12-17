@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -59,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -74,6 +76,7 @@ import com.example.auth.FirebaseAuthCoordinator
 import com.example.auth.SignUpStrings
 import com.example.model.AppStrings
 import com.example.model.GlobalLanguage
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -83,9 +86,14 @@ fun SignUpScreen(
     onAuthSuccess: (AuthFlowUiState.Success) -> Unit
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-    val sessionTokenManager = remember(context) { com.example.auth.SessionTokenManager(context.applicationContext) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
+    val sessionTokenManager = remember(context) {
+        runCatching { com.example.auth.SessionTokenManager(context.applicationContext) }.getOrNull()
+    }
 
     val strings = AppStrings.of(language)
     val signUpStrings = SignUpStrings.of(language)
@@ -97,43 +105,60 @@ fun SignUpScreen(
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
 
     var authState by remember { mutableStateOf<AuthFlowUiState>(AuthFlowUiState.Idle) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
     val isLoading = authState is AuthFlowUiState.Authenticating
 
-    BackHandler(enabled = !isLoading) {
+    val handleBack = {
+        focusManager.clearFocus()
+        activeJob?.cancel()
+        activeJob = null
+        authState = AuthFlowUiState.Idle
         onBack()
     }
 
+    BackHandler {
+        handleBack()
+    }
+
     val submitEmailSignUp = {
-        authState = AuthFlowUiState.Authenticating(AuthActionMode.CREATE_ACCOUNT)
-        scope.launch {
-            val outcome = FirebaseAuthCoordinator.createAccountWithEmailAndPassword(
-                fullName = fullName,
-                email = email,
-                password = password,
-                confirmPassword = confirmPassword,
-                language = language,
-                sessionTokenManager = sessionTokenManager
-            )
-            authState = outcome
-            if (outcome is AuthFlowUiState.Success) {
-                onAuthSuccess(outcome)
+        if (!isLoading) {
+            focusManager.clearFocus()
+            authState = AuthFlowUiState.Authenticating(AuthActionMode.CREATE_ACCOUNT)
+            activeJob?.cancel()
+            activeJob = scope.launch {
+                val outcome = FirebaseAuthCoordinator.createAccountWithEmailAndPassword(
+                    fullName = fullName,
+                    email = email,
+                    password = password,
+                    confirmPassword = confirmPassword,
+                    language = language,
+                    sessionTokenManager = sessionTokenManager
+                )
+                authState = outcome
+                if (outcome is AuthFlowUiState.Success) {
+                    onAuthSuccess(outcome)
+                }
             }
         }
     }
 
     val continueWithGoogle = {
-        authState = AuthFlowUiState.Authenticating(AuthActionMode.CREATE_ACCOUNT)
-        scope.launch {
-            val outcome = FirebaseAuthCoordinator.authenticateWithGoogle(
-                context = context,
-                credentialManager = credentialManager,
-                mode = AuthActionMode.CREATE_ACCOUNT,
-                language = language,
-                sessionTokenManager = sessionTokenManager
-            )
-            authState = outcome
-            if (outcome is AuthFlowUiState.Success) {
-                onAuthSuccess(outcome)
+        if (!isLoading) {
+            focusManager.clearFocus()
+            authState = AuthFlowUiState.Authenticating(AuthActionMode.CREATE_ACCOUNT)
+            activeJob?.cancel()
+            activeJob = scope.launch {
+                val outcome = FirebaseAuthCoordinator.authenticateWithGoogle(
+                    context = context,
+                    credentialManager = credentialManager,
+                    mode = AuthActionMode.CREATE_ACCOUNT,
+                    language = language,
+                    sessionTokenManager = sessionTokenManager
+                )
+                authState = outcome
+                if (outcome is AuthFlowUiState.Success) {
+                    onAuthSuccess(outcome)
+                }
             }
         }
     }
@@ -168,8 +193,7 @@ fun SignUpScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     IconButton(
-                        onClick = { if (!isLoading) onBack() },
-                        enabled = !isLoading,
+                        onClick = handleBack,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("signup_back_button")
@@ -313,6 +337,9 @@ fun SignUpScreen(
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { submitEmailSignUp() }
                     ),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
@@ -462,8 +489,7 @@ fun SignUpScreen(
                 }
 
                 TextButton(
-                    onClick = { if (!isLoading) onBack() },
-                    enabled = !isLoading,
+                    onClick = handleBack,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
                         .minimumInteractiveComponentSize()

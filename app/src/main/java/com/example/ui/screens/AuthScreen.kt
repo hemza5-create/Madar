@@ -87,7 +87,7 @@ import kotlinx.coroutines.withContext
 
 fun attemptAutoSignIn(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
@@ -102,7 +102,7 @@ fun attemptAutoSignIn(
 
 fun onGoogleSignInClicked(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
@@ -126,7 +126,7 @@ fun onGoogleSignInClicked(
 }
 
 fun signOutFromMadar(
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     sessionTokenManager: com.example.auth.SessionTokenManager? = null,
     onSignOutComplete: () -> Unit = {}
@@ -139,7 +139,7 @@ fun signOutFromMadar(
                 Log.w("Auth", "Failed to clear saved session token: ${e.message}")
             }
             try {
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                credentialManager?.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
@@ -164,9 +164,11 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
     val sessionTokenManager = remember(context) {
-        com.example.auth.SessionTokenManager(context.applicationContext)
+        runCatching { com.example.auth.SessionTokenManager(context.applicationContext) }.getOrNull()
     }
     val strings = AppStrings.of(language)
     val isRtl = language.isRtl
@@ -177,8 +179,9 @@ fun AuthScreen(
         )
     }
     var silentCheckJob by remember { mutableStateOf<Job?>(null) }
+    var activeAuthJob by remember { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(justSignedOut) {
         if (justSignedOut) {
             silentCheckJob?.cancel()
             silentCheckJob = null
@@ -206,22 +209,35 @@ fun AuthScreen(
     }
 
     val startFirebaseAuthFlow: (AuthActionMode) -> Unit = { mode ->
-        onConsumeSignedOutNotice()
+        if (authState !is AuthFlowUiState.Authenticating) {
+            onConsumeSignedOutNotice()
+            silentCheckJob?.cancel()
+            silentCheckJob = null
+            activeAuthJob?.cancel()
+            authState = AuthFlowUiState.Authenticating(mode)
+            activeAuthJob = scope.launch {
+                val outcome = FirebaseAuthCoordinator.authenticateWithGoogle(
+                    context = context,
+                    credentialManager = credentialManager,
+                    mode = mode,
+                    language = language,
+                    sessionTokenManager = sessionTokenManager
+                )
+                authState = outcome
+                if (outcome is AuthFlowUiState.Success) {
+                    onAuthSuccess(outcome)
+                }
+            }
+        }
+    }
+
+    val cancelOngoingAuth: () -> Unit = {
         silentCheckJob?.cancel()
         silentCheckJob = null
-        authState = AuthFlowUiState.Authenticating(mode)
-        scope.launch {
-            val outcome = FirebaseAuthCoordinator.authenticateWithGoogle(
-                context = context,
-                credentialManager = credentialManager,
-                mode = mode,
-                language = language,
-                sessionTokenManager = sessionTokenManager
-            )
-            authState = outcome
-            if (outcome is AuthFlowUiState.Success) {
-                onAuthSuccess(outcome)
-            }
+        activeAuthJob?.cancel()
+        activeAuthJob = null
+        if (authState is AuthFlowUiState.CheckingSilentSession || authState is AuthFlowUiState.Authenticating) {
+            authState = AuthFlowUiState.Idle
         }
     }
 
@@ -575,11 +591,10 @@ fun AuthScreen(
                 // Create Account Button -> Navigates directly to dedicated SignUpScreen
                 OutlinedButton(
                     onClick = {
-                        silentCheckJob?.cancel()
-                        silentCheckJob = null
+                        cancelOngoingAuth()
                         onOpenCreateAccount()
                     },
-                    enabled = !isAuthenticating && authState !is AuthFlowUiState.Success,
+                    enabled = !isAuthenticating,
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
                     contentPadding = PaddingValues(vertical = 14.dp, horizontal = 20.dp),
@@ -603,9 +618,12 @@ fun AuthScreen(
                     )
                 }
 
-                // Skip Button -> Navigates directly to Home
+                // Skip Button -> Cancels any pending silent/auth job and navigates directly to Home
                 TextButton(
-                    onClick = onSkipToHome,
+                    onClick = {
+                        cancelOngoingAuth()
+                        onSkipToHome()
+                    },
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("skip_to_home_button")
