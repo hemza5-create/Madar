@@ -444,7 +444,7 @@ class AccountRepository(
                 ?: return Result.failure(IllegalStateException(localizedMessage(language, "لا يوجد بريد إلكتروني مسجل لهذا الحساب.", "No registered email found on this account.")))
 
             val actionCodeSettings = ActionCodeSettings.newBuilder()
-                .setUrl(EMAIL_ACTION_CONTINUE_URL)
+                .setUrl(emailActionContinueUrl(auth))
                 .setHandleCodeInApp(true)
                 .setAndroidPackageName(appContext.packageName, false, null)
                 .build()
@@ -826,7 +826,12 @@ class AccountRepository(
         private const val TAG = "AccountRepository"
         const val PROFILE_DOC_ID = "main"
         private const val BATCH_DELETE_LIMIT = 450
-        private const val EMAIL_ACTION_CONTINUE_URL = "https://sage-catbird-jg33w.firebaseapp.com/verify-account"
+
+        internal fun emailActionContinueUrl(auth: FirebaseAuth): String {
+            val projectId = auth.app.options.projectId?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Firebase project_id is missing from app/google-services.json")
+            return "https://$projectId.firebaseapp.com/verify-account"
+        }
 
         internal fun resolveEmailActionLink(rawInput: String, auth: FirebaseAuth): String? {
             val trimmed = rawInput.trim()
@@ -836,7 +841,7 @@ class AccountRepository(
             }
             val cleanedCode = trimmed.replace(Regex("\\s+"), "")
             if (cleanedCode.length < 6) return null
-            return "$EMAIL_ACTION_CONTINUE_URL?mode=signIn&oobCode=${Uri.encode(cleanedCode)}"
+            return "${emailActionContinueUrl(auth)}?mode=signIn&oobCode=${Uri.encode(cleanedCode)}"
         }
     }
 }
