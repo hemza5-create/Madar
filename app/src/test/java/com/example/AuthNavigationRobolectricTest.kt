@@ -50,7 +50,7 @@ class AuthNavigationRobolectricTest {
     }
 
     @Test
-    fun skipButton_navigatesFromAuthToHomeWithoutExiting() {
+    fun skipButton_opensNewProfileAndSessionsWorkspaceCleanly() {
         composeRule.mainClock.autoAdvance = false
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             composeRule.mainClock.advanceTimeBy(500)
@@ -59,17 +59,22 @@ class AuthNavigationRobolectricTest {
             composeRule.mainClock.advanceTimeBy(1_500)
 
             scenario.onActivity { activity ->
-                assertFalse("Activity should stay open after Skip", activity.isFinishing)
+                assertFalse("Activity should stay open after entering Profile & Session Hub", activity.isFinishing)
             }
-            composeRule.onNodeWithTag("submit_content_fab").assertIsDisplayed()
-            composeRule.onNodeWithTag("background_sync_banner").assertIsDisplayed()
-            composeRule.onNodeWithTag("header_sign_in_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("session_top_bar").assertIsDisplayed()
+            composeRule.onNodeWithTag("profile_identity_card").assertIsDisplayed()
+            composeRule.onNodeWithTag("profile_user_name").assertIsDisplayed()
+            composeRule.onNodeWithTag("profile_sign_in_button").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("profile_create_account_button").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("profile_account_details_card").performScrollTo().assertIsDisplayed()
 
-            // Verify switching tabs on Home and returning to Auth via header sign-in button
-            composeRule.onNodeWithTag("nav_bar_studio").performClick()
+            // Switch to Sessions tab and inspect Active Session Vault & Wipe control
+            composeRule.onNodeWithTag("nav_bar_sessions").performClick()
             composeRule.mainClock.advanceTimeBy(500)
-            composeRule.onNodeWithTag("nav_bar_explore").performClick()
-            composeRule.mainClock.advanceTimeBy(500)
+            composeRule.onNodeWithTag("active_session_card").assertIsDisplayed()
+            composeRule.onNodeWithTag("wipe_local_sessions_button").performScrollTo().assertIsDisplayed()
+
+            // Return to Auth via header Sign In button
             composeRule.onNodeWithTag("header_sign_in_button").performClick()
             composeRule.mainClock.advanceTimeBy(500)
             composeRule.onNodeWithTag("google_sign_in_button").performScrollTo().assertIsDisplayed()
@@ -112,22 +117,21 @@ class AuthNavigationRobolectricTest {
     }
 
     @Test
-    fun userProfileButton_opensUserAccountSheetWithoutCrashing() {
+    fun profileCreateAccountButton_navigatesToSignUpAndReturnsToProfile() {
         composeRule.mainClock.autoAdvance = false
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.mainClock.advanceTimeBy(500)
             composeRule.onNodeWithTag("skip_to_home_button").performScrollTo().performClick()
             composeRule.mainClock.advanceTimeBy(1_500)
 
-            composeRule.onNodeWithTag("user_profile_button").assertIsDisplayed()
-            composeRule.onNodeWithTag("user_profile_button").performClick()
-            composeRule.mainClock.advanceTimeBy(1_500)
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.onNodeWithTag("profile_create_account_button").performScrollTo().performClick()
+            composeRule.mainClock.advanceTimeBy(1_000)
 
-            composeRule.onNodeWithTag("guest_user_profile_card").assertExists()
-            composeRule.onNodeWithTag("user_sheet_sign_in_button").assertExists()
-            composeRule.onNodeWithTag("wipe_local_sessions_button").assertExists()
+            composeRule.onNodeWithTag("signup_submit_button").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("signup_back_button").performClick()
+            composeRule.mainClock.advanceTimeBy(1_000)
+
+            composeRule.onNodeWithTag("profile_identity_card").assertIsDisplayed()
         }
     }
 }

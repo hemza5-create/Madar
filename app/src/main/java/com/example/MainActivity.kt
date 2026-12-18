@@ -1,6 +1,5 @@
 package com.example
 
-import android.app.Application
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -18,14 +17,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoGraph
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.outlined.AutoGraph
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -65,38 +60,32 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navArgument
+import com.example.auth.AppWipeSessionCleaner
+import com.example.auth.AuthActionMode
+import com.example.auth.AuthFlowUiState
+import com.example.auth.FirebaseAuthCoordinator
+import com.example.auth.LocalAuthSession
+import com.example.auth.SessionTokenManager
 import com.example.data.AccountRepository
 import com.example.data.PersistedUserState
 import com.example.data.PreferencesRepository
 import com.example.data.SubmissionRepository
 import com.example.model.AppStrings
 import com.example.model.GlobalLanguage
-import com.example.model.VideoPlaybackQuality
-import com.example.auth.AppWipeSessionCleaner
-import com.example.auth.AuthActionMode
-import com.example.auth.AuthFlowUiState
-import com.example.auth.FirebaseAuthCoordinator
-import com.example.auth.SessionTokenManager
-import com.example.sharing.SocialShareManager
 import com.example.social.SocialSdkDispatcher
-import com.example.sync.BackgroundSyncScheduler
 import com.example.ui.MadarViewModel
-import com.example.ui.components.AccountManagementBottomSheet
-import com.example.ui.components.AnimatedCosmicBackdrop
-import com.example.ui.components.DirectShareBottomSheet
-import com.example.ui.components.MadarTopHeader
-import com.example.ui.components.SubmitContentBottomSheet
+import com.example.ui.components.PermanentAccountDeletionDialog
+import com.example.ui.components.ProfileEditSheet
+import com.example.ui.components.SecureSignOutDialog
+import com.example.ui.components.SessionTopBar
+import com.example.ui.components.VaultBackdrop
 import com.example.ui.screens.AuthScreen
-import com.example.ui.screens.DetailScreen
-import com.example.ui.screens.ExploreScreen
-import com.example.ui.screens.ImpactScreen
-import com.example.ui.screens.ShareStudioScreen
+import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.SessionsScreen
 import com.example.ui.screens.SignUpScreen
 import com.example.ui.theme.MadarTheme
 import com.google.firebase.Firebase
@@ -115,15 +104,12 @@ private enum class RootScreen {
     HOME
 }
 
-private object Routes {
-    const val EXPLORE = "explore"
-    const val STUDIO = "studio"
-    const val IMPACT = "impact"
-    const val DETAIL = "detail/{itemId}"
-    fun detail(itemId: String) = "detail/$itemId"
+private object SessionRoutes {
+    const val PROFILE = "profile"
+    const val SESSIONS = "sessions"
 }
 
-private data class TopDestination(
+private data class SessionDestination(
     val route: String,
     val labelAr: String,
     val labelEn: String,
@@ -131,27 +117,20 @@ private data class TopDestination(
     val unselectedIcon: ImageVector
 )
 
-private val topDestinations = listOf(
-    TopDestination(
-        route = Routes.EXPLORE,
-        labelAr = "استكشاف",
-        labelEn = "Explore",
-        selectedIcon = Icons.Filled.Explore,
-        unselectedIcon = Icons.Outlined.Explore
+private val sessionDestinations = listOf(
+    SessionDestination(
+        route = SessionRoutes.PROFILE,
+        labelAr = "الملف الشخصي",
+        labelEn = "Profile",
+        selectedIcon = Icons.Filled.AccountCircle,
+        unselectedIcon = Icons.Outlined.AccountCircle
     ),
-    TopDestination(
-        route = Routes.STUDIO,
-        labelAr = "استوديو النشر",
-        labelEn = "Share Studio",
-        selectedIcon = Icons.Filled.Share,
-        unselectedIcon = Icons.Outlined.Share
-    ),
-    TopDestination(
-        route = Routes.IMPACT,
-        labelAr = "الأثر",
-        labelEn = "Impact",
-        selectedIcon = Icons.Filled.AutoGraph,
-        unselectedIcon = Icons.Outlined.AutoGraph
+    SessionDestination(
+        route = SessionRoutes.SESSIONS,
+        labelAr = "إدارة الجلسات",
+        labelEn = "Sessions",
+        selectedIcon = Icons.Filled.Security,
+        unselectedIcon = Icons.Outlined.Security
     )
 )
 
@@ -167,13 +146,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        BackgroundSyncScheduler.schedulePeriodicRefresh(applicationContext, enabled = true)
         setContent {
             MadarRootApp()
         }
     }
 
-    @Deprecated("Required for Facebook SDK CallbackManager activity result forwarding")
+    @Deprecated("Required for social SDK activity result forwarding")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
@@ -199,6 +177,7 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
             if (!suppressSilentOnLaunch && auth.currentUser != null) RootScreen.HOME else RootScreen.AUTH
         )
     }
+    var signUpReturnScreen by rememberSaveable { mutableStateOf(RootScreen.AUTH) }
     var skippedToHome by rememberSaveable { mutableStateOf(false) }
     var justSignedOut by rememberSaveable { mutableStateOf(false) }
     var justDeletedAccount by rememberSaveable { mutableStateOf(false) }
@@ -274,11 +253,11 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
     CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
         MadarTheme(darkTheme = isDark) {
             Box(modifier = Modifier.fillMaxSize()) {
-                AnimatedCosmicBackdrop(isDark = isDark)
+                VaultBackdrop(isDark = isDark)
 
                 Crossfade(
                     targetState = rootScreen,
-                    label = "madar_root_screen",
+                    label = "madar_session_root_screen",
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(1f)
@@ -313,6 +292,7 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                                 onOpenCreateAccount = {
                                     justSignedOut = false
                                     justDeletedAccount = false
+                                    signUpReturnScreen = RootScreen.AUTH
                                     rootScreen = RootScreen.SIGN_UP
                                 },
                                 onSkipToHome = {
@@ -328,7 +308,7 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                             SignUpScreen(
                                 language = persisted.language,
                                 onBack = {
-                                    rootScreen = RootScreen.AUTH
+                                    rootScreen = signUpReturnScreen
                                 },
                                 onAuthSuccess = { successState ->
                                     justSignedOut = false
@@ -380,11 +360,11 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                                         }
                                     }
                                 )
-                                MadarApp(
+                                SessionHubWorkspace(
                                     viewModel = viewModel,
                                     isSignedIn = user != null,
                                     userEmail = user?.email.orEmpty(),
-                                    hasSavedSessionToken = savedSession?.isActive == true,
+                                    savedSession = savedSession,
                                     credentialManager = credentialManager,
                                     initialAuthSuccess = lastAuthSuccess,
                                     onConsumeAuthSuccess = { lastAuthSuccess = null },
@@ -396,6 +376,12 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                                         justSignedOut = false
                                         justDeletedAccount = false
                                         rootScreen = RootScreen.AUTH
+                                    },
+                                    onRequestSignUpScreen = {
+                                        justSignedOut = false
+                                        justDeletedAccount = false
+                                        signUpReturnScreen = RootScreen.HOME
+                                        rootScreen = RootScreen.SIGN_UP
                                     }
                                 )
                             }
@@ -408,32 +394,41 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
 }
 
 @Composable
-fun MadarApp(
+fun SessionHubWorkspace(
     viewModel: MadarViewModel,
-    isSignedIn: Boolean = true,
-    userEmail: String = "",
-    hasSavedSessionToken: Boolean = false,
-    credentialManager: CredentialManager? = null,
-    initialAuthSuccess: AuthFlowUiState.Success? = null,
-    onConsumeAuthSuccess: () -> Unit = {},
-    onSignOut: () -> Unit = {},
-    onAccountDeleted: () -> Unit = {},
-    onLocalSessionsWiped: () -> Unit = {},
-    onRequestAuthScreen: () -> Unit = {}
+    isSignedIn: Boolean,
+    userEmail: String,
+    savedSession: LocalAuthSession?,
+    credentialManager: CredentialManager?,
+    initialAuthSuccess: AuthFlowUiState.Success?,
+    onConsumeAuthSuccess: () -> Unit,
+    onSignOut: () -> Unit,
+    onAccountDeleted: () -> Unit,
+    onLocalSessionsWiped: () -> Unit,
+    onRequestAuthScreen: () -> Unit,
+    onRequestSignUpScreen: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
     val isDark = uiState.persisted.darkTheme ?: systemDark
-    val isArabic = uiState.isArabic
+    val isRtl = uiState.language.isRtl
     val strings = AppStrings.of(uiState.language)
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: Routes.EXPLORE
-    val isTopLevel = currentRoute in topDestinations.map { it.route }
+    val currentRoute = backStackEntry?.destination?.route ?: SessionRoutes.PROFILE
 
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+
+    var showSecureSignOutDialog by rememberSaveable { mutableStateOf(false) }
+    var showEditProfileSheet by rememberSaveable { mutableStateOf(false) }
+    var showDeleteAccountDialog by rememberSaveable { mutableStateOf(false) }
+
+    val resolvedUserName = uiState.accountProfile?.displayName?.takeIf { it.isNotBlank() }
+        ?: uiState.accountSnapshot.authDisplayName.takeIf { it.isNotBlank() }
+        ?: savedSession?.displayName?.takeIf { it.isNotBlank() }
+        ?: uiState.effectiveAuthorName
 
     LaunchedEffect(initialAuthSuccess?.uid) {
         val authSuccess = initialAuthSuccess
@@ -465,40 +460,14 @@ fun MadarApp(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            floatingActionButton = {
-                if (currentRoute == Routes.EXPLORE) {
-                    ExtendedFloatingActionButton(
-                        onClick = viewModel::openSubmitSheet,
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = if (isArabic) "إرسال محتوى جديد" else "Submit Content"
-                            )
-                        },
-                        text = {
-                            Text(
-                                text = if (isArabic) "إرسال محتوى" else "Submit Content",
-                                fontWeight = FontWeight.Bold
-                            )
-                        },
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.testTag("submit_content_fab")
-                    )
-                }
-            },
             bottomBar = {
-                if (!isWideScreen && isTopLevel) {
+                if (!isWideScreen) {
                     NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.42f else 0.58f)
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
                     ) {
-                        topDestinations.forEach { dest ->
+                        sessionDestinations.forEach { dest ->
                             val selected = currentRoute == dest.route
-                            val label = when (dest.route) {
-                                Routes.STUDIO -> strings.studioNav
-                                Routes.IMPACT -> strings.impactNav
-                                else -> strings.exploreNav
-                            }
+                            val label = if (isRtl) dest.labelAr else dest.labelEn
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = {
@@ -519,15 +488,15 @@ fun MadarApp(
                                 label = {
                                     Text(
                                         text = label,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                     )
                                 },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     selectedTextColor = MaterialTheme.colorScheme.onSurface,
                                     indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
                                 modifier = Modifier.testTag("nav_bar_${dest.route}")
                             )
@@ -541,18 +510,14 @@ fun MadarApp(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (isWideScreen && isTopLevel) {
+                if (isWideScreen) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.42f else 0.58f),
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
                         modifier = Modifier.fillMaxHeight()
                     ) {
-                        topDestinations.forEach { dest ->
+                        sessionDestinations.forEach { dest ->
                             val selected = currentRoute == dest.route
-                            val label = when (dest.route) {
-                                Routes.STUDIO -> strings.studioNav
-                                Routes.IMPACT -> strings.impactNav
-                                else -> strings.exploreNav
-                            }
+                            val label = if (isRtl) dest.labelAr else dest.labelEn
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = {
@@ -573,15 +538,15 @@ fun MadarApp(
                                 label = {
                                     Text(
                                         text = label,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                     )
                                 },
                                 colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     selectedTextColor = MaterialTheme.colorScheme.onSurface,
                                     indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
                                 modifier = Modifier.testTag("nav_rail_${dest.route}")
                             )
@@ -590,194 +555,66 @@ fun MadarApp(
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
-                    if (isTopLevel) {
-                        val subtitle = when (currentRoute) {
-                            Routes.STUDIO -> strings.studioSubtitle
-                            Routes.IMPACT -> strings.impactSubtitle
-                            else -> strings.exploreSubtitle
-                        }
-                        MadarTopHeader(
-                            title = strings.appName,
-                            subtitle = subtitle,
-                            language = uiState.language,
-                            isDark = isDark,
-                            onLanguageSelected = { viewModel.setLanguage(it) },
-                            onToggleTheme = { viewModel.toggleDarkTheme(isDark) },
-                            isSignedIn = isSignedIn,
-                            userAvatarPath = uiState.accountProfile?.avatarPath,
-                            onUserProfileClick = viewModel::openAccountManagementSheet,
-                            onSignOutClick = {
-                                if (isSignedIn) {
-                                    onSignOut()
-                                } else {
-                                    onRequestAuthScreen()
-                                }
-                            }
-                        )
-                    }
+                    SessionTopBar(
+                        language = uiState.language,
+                        isDark = isDark,
+                        isSignedIn = isSignedIn,
+                        userName = resolvedUserName,
+                        onCycleLanguage = {
+                            val entries = GlobalLanguage.entries
+                            val next = entries[(entries.indexOf(uiState.language) + 1) % entries.size]
+                            viewModel.setLanguage(next)
+                        },
+                        onToggleTheme = { viewModel.toggleDarkTheme(isDark) },
+                        onSignInClick = onRequestAuthScreen,
+                        onSignOutClick = { showSecureSignOutDialog = true }
+                    )
 
                     Box(modifier = Modifier.weight(1f)) {
                         NavHost(
                             navController = navController,
-                            startDestination = Routes.EXPLORE
+                            startDestination = SessionRoutes.PROFILE
                         ) {
-                            composable(Routes.EXPLORE) {
-                                ExploreScreen(
-                                    uiState = uiState,
-                                    isWideScreen = isWideScreen,
-                                    onSearchChange = viewModel::updateSearchQuery,
-                                    onSelectType = viewModel::selectType,
-                                    onSelectCategory = viewModel::selectCategory,
-                                    onOpenItem = { item ->
-                                        navController.navigate(Routes.detail(item.id))
-                                    },
-                                    onToggleLike = viewModel::toggleLike,
-                                    onToggleSave = viewModel::toggleSave,
-                                    onOpenShareSheet = viewModel::openShareSheet,
-                                    onQuickSharePlatform = { item, platform ->
-                                        val formatted = SocialShareManager.formatCaptionForPlatform(
-                                            item = item,
-                                            platform = platform,
-                                            language = uiState.language,
-                                            includeBilingualBridge = true
-                                        )
-                                        viewModel.executeDirectShare(item, platform, formatted, context)
-                                    },
-                                    onManualRefresh = viewModel::triggerManualRefresh,
-                                    onToggleAutoRefresh = viewModel::toggleAutoRefresh,
-                                    onOpenSubmitContent = viewModel::openSubmitSheet,
-                                    onRefreshGlobalTrends = viewModel::refreshGlobalTrends,
-                                    onPublishTrendGlobally = viewModel::publishTrendGlobally,
-                                    onRunGlobalAutoPublishNow = viewModel::runGlobalAutoPublishCycleNow,
-                                    onTogglePreferredTopic = viewModel::togglePreferredTopic,
-                                    onRefreshLiveTrendingApi = viewModel::refreshLiveTrendingContent,
-                                    onSelectNewsRegion = viewModel::selectNewsRegion,
-                                    onSelectNewsSource = viewModel::selectNewsSource,
-                                    onSelectNewsSortOrder = viewModel::selectNewsSortOrder,
-                                    onRefreshNewsRss = viewModel::refreshNewsRssFeeds,
-                                    onOpenRssArticleUrl = { article ->
-                                        viewModel.openRssArticleExternal(article, context)
-                                    },
-                                    onPublishRssArticle = viewModel::openShareSheetForRssArticle,
-                                    onOpenRssArticleDetails = { article ->
-                                        navController.navigate(Routes.detail(article.id))
-                                    }
-                                )
-                            }
-
-                            composable(Routes.STUDIO) {
-                                ShareStudioScreen(
-                                    uiState = uiState,
-                                    onTitleChange = viewModel::updateStudioTitle,
-                                    onBodyChange = viewModel::updateStudioBody,
-                                    onHashtagsChange = viewModel::updateStudioHashtags,
-                                    onSelectTemplate = viewModel::selectStudioTemplate,
-                                    onPickImageUri = viewModel::setStudioPickedImageUri,
-                                    onPickVideoUri = viewModel::setStudioPickedVideoUri,
-                                    onSelectMediaKind = viewModel::selectStudioMediaKind,
-                                    onEnhancementChange = viewModel::updateStudioEnhancement,
-                                    onApplyAutoEnhance = viewModel::applyAutoEnhancePreset,
-                                    onApplyUltraDenoise = viewModel::applyUltraDenoisePreset,
-                                    onApplyCinemaHdr = viewModel::applyCinemaHdrPreset,
-                                    onResetEnhancement = viewModel::resetEnhancement,
-                                    onSelectFont = viewModel::selectStudioFont,
-                                    onToggleFontOverlay = viewModel::toggleStudioFontOverlay,
-                                    onFontSizeChange = viewModel::updateStudioOverlayFontSize,
-                                    onToggleBilingual = viewModel::toggleStudioBilingual,
-                                    onApplyStarter = { viewModel.applySmartStarterTemplate(isArabic) },
-                                    onPublishToPlatform = { platform -> viewModel.publishStudioPost(platform, context) },
-                                    onPublishViaWebLink = viewModel::publishStudioViaWebLink,
-                                    onAutomateBackgroundCampaign = viewModel::queueStudioBackgroundCampaign,
-                                    onRetryPublishJob = viewModel::retryPublishJob,
-                                    onCancelPublishJob = viewModel::cancelPublishJob,
-                                    onClearFinishedPublishJobs = viewModel::clearFinishedPublishJobs,
-                                    onDispatchQueuedJobInteractive = { job ->
-                                        viewModel.dispatchQueuedJobInteractive(job, context)
-                                    },
-                                    onRefreshGlobalTrends = viewModel::refreshGlobalTrends,
-                                    onPublishTrendGlobally = viewModel::publishTrendGlobally,
-                                    onToggleGlobalAutoPublish = viewModel::toggleGlobalAutoPublish,
-                                    onSelectGlobalIntervalHours = viewModel::setGlobalAutoPublishIntervalHours,
-                                    onUpdateGlobalPlatforms = viewModel::updateGlobalAutoPublishPlatforms,
-                                    onRunGlobalAutoPublishNow = viewModel::runGlobalAutoPublishCycleNow,
-                                    onTogglePushNotifications = viewModel::setPushNotificationsEnabled,
-                                    onSendInstantGlobalAlert = viewModel::sendInstantGlobalAlertNow,
-                                    onNotificationPermissionDenied = viewModel::onNotificationPermissionDenied,
-                                    onPublishToNewsPlatform = { newsSource ->
-                                        viewModel.publishStudioToNewsPlatform(newsSource, context)
-                                    },
-                                    onPublishToSelectedNewsPlatforms = { newsSources ->
-                                        viewModel.publishStudioToSelectedNewsPlatforms(newsSources, context)
-                                    }
-                                )
-                            }
-
-                            composable(Routes.IMPACT) {
-                                ImpactScreen(
-                                    uiState = uiState,
+                            composable(SessionRoutes.PROFILE) {
+                                ProfileScreen(
+                                    language = uiState.language,
                                     isSignedIn = isSignedIn,
                                     userEmail = userEmail,
-                                    hasSavedSessionToken = hasSavedSessionToken,
-                                    onSignOutOrSwitchAccount = {
-                                        if (isSignedIn) {
-                                            onSignOut()
-                                        } else {
-                                            onRequestAuthScreen()
-                                        }
-                                    },
-                                    onOpenAccountManagement = viewModel::openAccountManagementSheet,
-                                    onOpenItem = { item ->
-                                        navController.navigate(Routes.detail(item.id))
-                                    },
-                                    onOpenShareSheet = viewModel::openShareSheet
+                                    defaultDisplayName = uiState.effectiveAuthorName,
+                                    accountProfile = uiState.accountProfile,
+                                    accountSnapshot = uiState.accountSnapshot,
+                                    savedSession = savedSession,
+                                    onSignInClick = onRequestAuthScreen,
+                                    onCreateAccountClick = onRequestSignUpScreen,
+                                    onSecureSignOutClick = { showSecureSignOutDialog = true },
+                                    onOpenEditProfileClick = { showEditProfileSheet = true },
+                                    onOpenDeleteAccountClick = { showDeleteAccountDialog = true },
+                                    onCopyUid = {
+                                        viewModel.showMessage(
+                                            if (isRtl) "تم نسخ معرّف الحساب" else "Account UID copied"
+                                        )
+                                    }
                                 )
                             }
 
-                            composable(
-                                route = Routes.DETAIL,
-                                arguments = listOf(navArgument("itemId") { type = NavType.StringType })
-                            ) { entry ->
-                                val itemId = entry.arguments?.getString("itemId")
-                                val item = uiState.allItems.firstOrNull { it.id == itemId }
-                                if (item != null) {
-                                    DetailScreen(
-                                        item = item,
-                                        language = uiState.language,
-                                        isLiked = item.id in uiState.persisted.likedIds,
-                                        isSaved = item.id in uiState.persisted.savedIds,
-                                        selectedPollOption = uiState.persisted.pollVotes[item.id],
-                                        selectedVideoQuality = VideoPlaybackQuality.fromId(uiState.persisted.videoQualityId),
-                                        onSelectVideoQuality = viewModel::setVideoQuality,
-                                        onBack = { navController.popBackStack() },
-                                        onToggleLike = { viewModel.toggleLike(item.id) },
-                                        onToggleSave = { viewModel.toggleSave(item.id) },
-                                        onVotePoll = { optIdx -> viewModel.votePoll(item.id, optIdx) },
-                                        onOpenShareSheet = { viewModel.openShareSheet(item) },
-                                        onQuickSharePlatform = { platform ->
-                                            val formatted = SocialShareManager.formatCaptionForPlatform(
-                                                item = item,
-                                                platform = platform,
-                                                language = uiState.language,
-                                                includeBilingualBridge = true
-                                            )
-                                            viewModel.executeDirectShare(item, platform, formatted, context)
-                                        },
-                                        onEditSubmission = if (item.isUserSubmitted) {
-                                            { viewModel.openEditSubmissionSheet(item.id) }
-                                        } else {
-                                            null
-                                        },
-                                        onDeleteSubmission = if (item.isUserSubmitted) {
-                                            {
-                                                viewModel.deleteUserSubmission(item.id) {
-                                                    navController.popBackStack()
-                                                }
-                                            }
-                                        } else {
-                                            null
-                                        }
-                                    )
-                                }
+                            composable(SessionRoutes.SESSIONS) {
+                                SessionsScreen(
+                                    language = uiState.language,
+                                    isSignedIn = isSignedIn,
+                                    userName = resolvedUserName,
+                                    userEmail = userEmail,
+                                    savedSession = savedSession,
+                                    isWipingSessions = uiState.accountManagement.isWipingAllLocalSessions,
+                                    onSignInClick = onRequestAuthScreen,
+                                    onCreateAccountClick = onRequestSignUpScreen,
+                                    onSecureSignOutClick = { showSecureSignOutDialog = true },
+                                    onWipeAllLocalSessions = {
+                                        viewModel.wipeAllLocalSessions(
+                                            credentialManager = credentialManager,
+                                            onWipeComplete = onLocalSessionsWiped
+                                        )
+                                    }
+                                )
                             }
                         }
                     }
@@ -786,94 +623,61 @@ fun MadarApp(
         }
     }
 
-    if (uiState.isSubmitSheetOpen) {
-        SubmitContentBottomSheet(
+    if (showSecureSignOutDialog) {
+        SecureSignOutDialog(
             language = uiState.language,
-            defaultAuthorName = uiState.effectiveAuthorName,
-            isSubmitting = uiState.isSubmittingContent,
-            errorMessage = uiState.submitErrorMessage,
-            editingSubmission = uiState.editingSubmission,
-            onDismiss = viewModel::dismissSubmitSheet,
-            onSubmit = viewModel::submitNewContent
+            userEmail = uiState.accountSnapshot.email.ifBlank { userEmail },
+            onConfirmSecureSignOut = {
+                showSecureSignOutDialog = false
+                onSignOut()
+            },
+            onDismiss = { showSecureSignOutDialog = false }
         )
     }
 
-    if (uiState.accountManagement.isAccountSheetOpen) {
-        AccountManagementBottomSheet(
+    if (showEditProfileSheet && isSignedIn) {
+        ProfileEditSheet(
             language = uiState.language,
-            isSignedIn = isSignedIn,
             userEmail = userEmail,
             defaultDisplayName = uiState.effectiveAuthorName,
-            hasSavedSessionToken = hasSavedSessionToken,
-            savedCount = uiState.savedItems.size,
-            totalSharesCount = uiState.persisted.platformShares.values.sum(),
             accountProfile = uiState.accountProfile,
             accountSnapshot = uiState.accountSnapshot,
-            userSubmissions = uiState.userSubmissions,
             accountState = uiState.accountManagement,
-            availableIdentityChallenges = uiState.availableIdentityChallenges,
-            onDismiss = viewModel::dismissAccountManagementSheet,
-            onRequestSignIn = onRequestAuthScreen,
             onRequestProfileEditEmailCode = viewModel::requestProfileEditEmailCode,
             onVerifyProfileEditEmailCode = viewModel::verifyProfileEditEmailCode,
-            onSaveProfile = viewModel::updateAccountProfile,
-            onEditSubmission = { submission ->
-                viewModel.dismissAccountManagementSheet()
-                viewModel.openEditSubmissionSheet(submission.id)
+            onSaveProfile = { input ->
+                viewModel.updateAccountProfile(input)
+                showEditProfileSheet = false
             },
-            onDeleteSubmission = { submission ->
-                viewModel.deleteUserSubmission(submission.id)
-            },
-            onWipeAllLocalSessions = {
-                viewModel.wipeAllLocalSessions(
-                    credentialManager = credentialManager,
-                    onWipeComplete = onLocalSessionsWiped
-                )
-            },
+            onDismiss = { showEditProfileSheet = false }
+        )
+    }
+
+    if (showDeleteAccountDialog && isSignedIn) {
+        PermanentAccountDeletionDialog(
+            language = uiState.language,
+            userEmail = uiState.accountSnapshot.email.ifBlank { userEmail },
+            availableChallenges = uiState.availableIdentityChallenges,
+            deletionStep = uiState.accountManagement.deletionStep,
+            isSendingEmailCode = uiState.accountManagement.isSendingDeletionEmailCode,
+            emailSentTo = uiState.accountManagement.deletionEmailSentTo,
+            errorMessage = uiState.accountManagement.deletionErrorMessage,
             onSendVerificationEmail = viewModel::sendDeletionVerificationEmail,
-            onClearDeletionError = viewModel::clearDeletionError,
-            onConfirmPermanentDeleteAccount = { verification ->
+            onClearError = viewModel::clearDeletionError,
+            onConfirmDelete = { verification ->
                 viewModel.executePermanentAccountDeletion(
                     verification = verification,
                     hostContext = context,
                     credentialManager = credentialManager,
-                    onAccountDeleted = onAccountDeleted
+                    onAccountDeleted = {
+                        showDeleteAccountDialog = false
+                        onAccountDeleted()
+                    }
                 )
-            }
-        )
-    }
-
-    val shareTarget = uiState.shareTargetItem
-    if (shareTarget != null) {
-        DirectShareBottomSheet(
-            item = shareTarget,
-            language = uiState.language,
-            onDismiss = viewModel::dismissShareSheet,
-            onShareToPlatform = { platform, caption ->
-                viewModel.executeDirectShare(shareTarget, platform, caption, context)
-                viewModel.dismissShareSheet()
             },
-            onShareViaWebLink = { platform, caption ->
-                viewModel.executeDirectWebShare(shareTarget, platform, caption)
-                viewModel.dismissShareSheet()
-            },
-            onQueueBackgroundPublish = { platform, caption ->
-                viewModel.queueAsyncPublishItem(shareTarget, platform, caption)
-                viewModel.dismissShareSheet()
-            },
-            onShareToNewsPlatform = { newsSource, caption ->
-                viewModel.publishItemToNewsPlatform(shareTarget, newsSource, caption, context)
-                viewModel.dismissShareSheet()
-            },
-            onShareSystem = { caption ->
-                viewModel.executeSystemShare(shareTarget, caption)
-                viewModel.dismissShareSheet()
-            },
-            onCopyMessage = { caption ->
-                SocialShareManager.copyToClipboard(context, "Madar Caption", caption)
-                viewModel.showMessage(
-                    if (isArabic) "تم نسخ النص والوسوم بنجاح" else "Caption & hashtags copied"
-                )
+            onDismiss = {
+                showDeleteAccountDialog = false
+                viewModel.clearDeletionError()
             }
         )
     }

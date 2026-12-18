@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -43,6 +44,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -59,6 +61,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -73,6 +76,7 @@ import com.example.auth.AuthActionMode
 import com.example.auth.AuthErrorKind
 import com.example.auth.AuthFlowUiState
 import com.example.auth.FirebaseAuthCoordinator
+import com.example.auth.SessionTokenManager
 import com.example.auth.SignUpStrings
 import com.example.model.AppStrings
 import com.example.model.GlobalLanguage
@@ -92,9 +96,10 @@ fun SignUpScreen(
         runCatching { CredentialManager.create(context) }.getOrNull()
     }
     val sessionTokenManager = remember(context) {
-        runCatching { com.example.auth.SessionTokenManager(context.applicationContext) }.getOrNull()
+        runCatching { SessionTokenManager(context.applicationContext) }.getOrNull()
     }
 
+    val isRtl = language.isRtl
     val strings = AppStrings.of(language)
     val signUpStrings = SignUpStrings.of(language)
 
@@ -107,6 +112,15 @@ fun SignUpScreen(
     var authState by remember { mutableStateOf<AuthFlowUiState>(AuthFlowUiState.Idle) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     val isLoading = authState is AuthFlowUiState.Authenticating
+
+    val passwordStrength = remember(password) {
+        var score = 0
+        if (password.length >= 6) score++
+        if (password.length >= 10) score++
+        if (password.any { it.isDigit() }) score++
+        if (password.any { it.isUpperCase() } || password.any { !it.isLetterOrDigit() }) score++
+        score / 4f
+    }
 
     val handleBack = {
         focusManager.clearFocus()
@@ -172,9 +186,9 @@ fun SignUpScreen(
         contentAlignment = Alignment.Center
     ) {
         Card(
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(30.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
             modifier = Modifier
                 .fillMaxWidth()
@@ -231,10 +245,7 @@ fun SignUpScreen(
                     label = { Text(signUpStrings.fullNameLabel) },
                     placeholder = { Text(signUpStrings.fullNamePlaceholder) },
                     leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Person,
-                            contentDescription = null
-                        )
+                        Icon(imageVector = Icons.Filled.Person, contentDescription = null)
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     shape = RoundedCornerShape(16.dp),
@@ -254,10 +265,7 @@ fun SignUpScreen(
                     label = { Text(signUpStrings.emailLabel) },
                     placeholder = { Text(signUpStrings.emailPlaceholder) },
                     leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Email,
-                            contentDescription = null
-                        )
+                        Icon(imageVector = Icons.Filled.Email, contentDescription = null)
                     },
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Email,
@@ -279,10 +287,7 @@ fun SignUpScreen(
                     singleLine = true,
                     label = { Text(signUpStrings.passwordLabel) },
                     leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = null
-                        )
+                        Icon(imageVector = Icons.Filled.Lock, contentDescription = null)
                     },
                     trailingIcon = {
                         IconButton(
@@ -314,6 +319,32 @@ fun SignUpScreen(
                         .testTag("signup_password_input")
                 )
 
+                if (password.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LinearProgressIndicator(
+                            progress = { passwordStrength },
+                            color = when {
+                                passwordStrength >= 0.75f -> MaterialTheme.colorScheme.primary
+                                passwordStrength >= 0.5f -> MaterialTheme.colorScheme.tertiary
+                                else -> MaterialTheme.colorScheme.error
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                        )
+                        Text(
+                            text = when {
+                                passwordStrength >= 0.75f -> if (isRtl) "قوة كلمة المرور: ممتازة" else "Password strength: Strong"
+                                passwordStrength >= 0.5f -> if (isRtl) "قوة كلمة المرور: متوسطة" else "Password strength: Moderate"
+                                else -> if (isRtl) "قوة كلمة المرور: ضعيفة (6 أحرف على الأقل)" else "Password strength: Weak (min 6 chars)"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = confirmPassword,
                     onValueChange = {
@@ -324,10 +355,7 @@ fun SignUpScreen(
                     singleLine = true,
                     label = { Text(signUpStrings.confirmPasswordLabel) },
                     leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = null
-                        )
+                        Icon(imageVector = Icons.Filled.Lock, contentDescription = null)
                     },
                     visualTransformation = if (passwordVisible) {
                         VisualTransformation.None

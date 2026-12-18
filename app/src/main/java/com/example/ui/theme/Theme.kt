@@ -10,51 +10,61 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val DarkColorScheme = darkColorScheme(
-    primary = EmeraldBright,
-    onPrimary = Color(0xFF022612),
-    primaryContainer = EmeraldDarkContainer.copy(alpha = 0.52f),
-    onPrimaryContainer = Color(0xFFE6FFF1),
-    secondary = TealBright,
-    onSecondary = Color(0xFF00231F),
-    secondaryContainer = TealDarkContainer.copy(alpha = 0.52f),
-    onSecondaryContainer = Color(0xFFE6FFF9),
-    tertiary = AmberGold,
-    onTertiary = Color(0xFF1F1300),
-    tertiaryContainer = Color(0xFF4B3200).copy(alpha = 0.54f),
-    onTertiaryContainer = Color(0xFFFFF6D6),
-    background = Color.Transparent,
-    onBackground = IvoryText,
-    surface = ObsidianSurface.copy(alpha = 0.34f),
-    onSurface = IvoryText,
-    surfaceVariant = ObsidianElevated.copy(alpha = 0.32f),
-    onSurfaceVariant = SilverMutedText,
-    outline = Color(0xFF7DD3FC).copy(alpha = 0.54f)
+private val DarkVaultColorScheme = darkColorScheme(
+    primary = DarkVaultPrimary,
+    onPrimary = Color(0xFF042215),
+    primaryContainer = DarkVaultPrimaryContainer,
+    onPrimaryContainer = Color(0xFFC4FFE5),
+    secondary = DarkVaultSecondary,
+    onSecondary = Color(0xFF03202D),
+    secondaryContainer = DarkVaultSecondaryContainer,
+    onSecondaryContainer = Color(0xFFD6F3FF),
+    tertiary = DarkVaultTertiary,
+    onTertiary = Color(0xFF281B00),
+    tertiaryContainer = DarkVaultTertiaryContainer,
+    onTertiaryContainer = Color(0xFFFFEEB8),
+    error = DarkVaultError,
+    onError = Color(0xFF31070A),
+    errorContainer = DarkVaultErrorContainer,
+    onErrorContainer = Color(0xFFFFD8D6),
+    background = DarkVaultBackground,
+    onBackground = DarkVaultInk,
+    surface = DarkVaultSurface,
+    onSurface = DarkVaultInk,
+    surfaceVariant = DarkVaultSurfaceElevated,
+    onSurfaceVariant = DarkVaultMutedInk,
+    outline = DarkVaultHairline,
+    outlineVariant = DarkVaultHairline.copy(alpha = 0.55f)
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = EmeraldGreen,
+private val LightVaultColorScheme = lightColorScheme(
+    primary = LightVaultPrimary,
     onPrimary = Color.White,
-    primaryContainer = EmeraldContainer.copy(alpha = 0.64f),
-    onPrimaryContainer = Color(0xFF022B16),
-    secondary = GlobalTeal,
+    primaryContainer = LightVaultPrimaryContainer,
+    onPrimaryContainer = Color(0xFF042A1B),
+    secondary = LightVaultSecondary,
     onSecondary = Color.White,
-    secondaryContainer = TealContainer.copy(alpha = 0.64f),
-    onSecondaryContainer = Color(0xFF011F1B),
-    tertiary = DeepMidnightOcean,
+    secondaryContainer = LightVaultSecondaryContainer,
+    onSecondaryContainer = Color(0xFF052432),
+    tertiary = LightVaultTertiary,
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFD6E7F8).copy(alpha = 0.64f),
-    onTertiaryContainer = Color(0xFF021221),
-    background = Color.Transparent,
-    onBackground = IvoryText,
-    surface = PureCardSurface.copy(alpha = 0.54f),
-    onSurface = SlateInk,
-    surfaceVariant = WarmSandSurface.copy(alpha = 0.50f),
-    onSurfaceVariant = MutedInk,
-    outline = Color.White.copy(alpha = 0.78f)
+    tertiaryContainer = LightVaultTertiaryContainer,
+    onTertiaryContainer = Color(0xFF2D1900),
+    error = LightVaultError,
+    onError = Color.White,
+    errorContainer = LightVaultErrorContainer,
+    onErrorContainer = Color(0xFF4F0E0A),
+    background = LightVaultBackground,
+    onBackground = LightVaultInk,
+    surface = LightVaultSurface,
+    onSurface = LightVaultInk,
+    surfaceVariant = LightVaultSurfaceElevated,
+    onSurfaceVariant = LightVaultMutedInk,
+    outline = LightVaultHairline,
+    outlineVariant = LightVaultHairline.copy(alpha = 0.65f)
 )
 
-private val MadarShapes = Shapes(
+private val VaultShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(18.dp),
     large = RoundedCornerShape(24.dp),
@@ -66,12 +76,12 @@ fun MadarTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val colorScheme = if (darkTheme) DarkVaultColorScheme else LightVaultColorScheme
 
     MaterialTheme(
         colorScheme = colorScheme,
         typography = MadarTypography,
-        shapes = MadarShapes,
+        shapes = VaultShapes,
         content = content
     )
 }

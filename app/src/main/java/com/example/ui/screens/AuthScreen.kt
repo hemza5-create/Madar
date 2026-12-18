@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -27,16 +26,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -73,9 +74,9 @@ import com.example.R
 import com.example.auth.AuthActionMode
 import com.example.auth.AuthFlowUiState
 import com.example.auth.FirebaseAuthCoordinator
+import com.example.auth.SessionTokenManager
 import com.example.model.AppStrings
 import com.example.model.GlobalLanguage
-import com.example.ui.components.MadarWordmarkLogo
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -111,12 +112,14 @@ fun onGoogleSignInClicked(
     language: GlobalLanguage = GlobalLanguage.ENGLISH
 ) {
     scope.launch {
-        when (val result = FirebaseAuthCoordinator.authenticateWithGoogle(
-            context = context,
-            credentialManager = credentialManager,
-            mode = mode,
-            language = language
-        )) {
+        when (
+            val result = FirebaseAuthCoordinator.authenticateWithGoogle(
+                context = context,
+                credentialManager = credentialManager,
+                mode = mode,
+                language = language
+            )
+        ) {
             is AuthFlowUiState.Success -> onAuthSuccess()
             is AuthFlowUiState.Error -> onAuthError(result.message)
             AuthFlowUiState.Idle -> onAuthCancelled()
@@ -128,7 +131,7 @@ fun onGoogleSignInClicked(
 fun signOutFromMadar(
     credentialManager: CredentialManager?,
     scope: CoroutineScope,
-    sessionTokenManager: com.example.auth.SessionTokenManager? = null,
+    sessionTokenManager: SessionTokenManager? = null,
     onSignOutComplete: () -> Unit = {}
 ) {
     scope.launch {
@@ -170,7 +173,7 @@ fun AuthScreen(
         runCatching { CredentialManager.create(context) }.getOrNull()
     }
     val sessionTokenManager = remember(context) {
-        runCatching { com.example.auth.SessionTokenManager(context.applicationContext) }.getOrNull()
+        runCatching { SessionTokenManager(context.applicationContext) }.getOrNull()
     }
     val strings = AppStrings.of(language)
     val isRtl = language.isRtl
@@ -255,9 +258,9 @@ fun AuthScreen(
         contentAlignment = Alignment.Center
     ) {
         Card(
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(30.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
             modifier = Modifier
                 .fillMaxWidth()
@@ -269,7 +272,7 @@ fun AuthScreen(
                     .fillMaxWidth()
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -277,12 +280,12 @@ fun AuthScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable(onClick = onCycleLanguage)
                             .testTag("auth_language_button")
                     ) {
@@ -318,18 +321,17 @@ fun AuthScreen(
                     }
                 }
 
-                // 120 x 120 Image Container inside Column
                 Surface(
                     shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)),
                     modifier = Modifier
-                        .size(120.dp)
+                        .size(116.dp)
                         .testTag("auth_logo_container_120")
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_madar_cosmos),
-                        contentDescription = "Madar",
+                        painter = painterResource(id = R.drawable.img_session_vault),
+                        contentDescription = if (isRtl) "خزنة جلسات مدار" else "Madar Session Vault",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -337,60 +339,62 @@ fun AuthScreen(
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = if (isRtl) "مركز إدارة الجلسات والهوية" else "IDENTITY & SESSION HUB",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                     Text(
-                        text = strings.authWelcomeHeading,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        text = if (isRtl) "بوابة الحساب والجلسات الآمنة" else "Secure Account & Session Gateway",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = if (isRtl) {
+                            "أدِر جلساتك النشطة، واعرض بيانات ملفك الشخصي، وسجّل الدخول أو الخروج بأمان كامل."
+                        } else {
+                            "Manage active sessions, inspect your full profile metadata, and sign in or out securely."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
-                    MadarWordmarkLogo(
-                        contentDescription = "Madar",
-                        cornerRadius = 14.dp,
-                        modifier = Modifier
-                            .widthIn(max = 216.dp)
-                            .fillMaxWidth()
-                            .testTag("auth_madar_wordmark")
-                    )
                 }
 
-                Text(
-                    text = if (isRtl) {
-                        "منصة عالمية لمشاركة الفيديوهات والقصص الثقافية مع مزامنة تلقائية بالخلفية وإرسال محتوى فوري."
-                    } else {
-                        "Share global visual stories with automatic background sync and instant interactive community publishing."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        AuthFeatureRow(
-                            icon = Icons.Filled.CloudSync,
+                        VaultHighlightRow(
+                            icon = Icons.Filled.Key,
                             text = if (isRtl) {
-                                "تحديث تلقائي للبيانات عبر خدمة الخلفية"
+                                "تشفير محلي لرمز الجلسة عبر AES-256-GCM و AndroidKeyStore"
                             } else {
-                                "Automatic background data refresh & sync"
+                                "Hardware-backed AES-256-GCM encrypted local session tokens"
                             }
                         )
-                        AuthFeatureRow(
-                            icon = Icons.Filled.VerifiedUser,
+                        VaultHighlightRow(
+                            icon = Icons.Filled.Shield,
                             text = if (isRtl) {
-                                "حفظ آمن لمحتواك وإبداعاتك عبر مصادقة فايربيس"
+                                "مسح تلقائي للجلسات عند تصفير التطبيق وتسجيل خروج آمن"
                             } else {
-                                "Secure cloud persistence via Firebase Authentication"
+                                "Automatic session purge on app reset & verifiable secure sign-out"
                             }
                         )
                     }
@@ -423,66 +427,18 @@ fun AuthScreen(
                             Text(
                                 text = when {
                                     justDeletedAccount && isRtl ->
-                                        "تم حذف حسابك نهائياً: تم مسح جميع الملفات من التخزين ثم سجلات قاعدة البيانات وإلغاء جميع الجلسات."
+                                        "تم حذف الحساب نهائياً وإلغاء جميع الجلسات."
                                     justDeletedAccount ->
-                                        "Account permanently deleted: all storage files and database records were erased and all sessions revoked."
+                                        "Account permanently deleted and all sessions revoked."
                                     isRtl ->
-                                        "تم تسجيل الخروج ومسح رمز الدخول محلياً. يمكنك العودة بنفس الحساب أو اختيار حساب آخر."
+                                        "تم تسجيل الخروج بأمان ومسح رمز الجلسة المحلي."
                                     else ->
-                                        "Signed out and cleared local session token. Sign back in or switch accounts."
+                                        "Signed out securely and erased local session token."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 color = if (justDeletedAccount) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
                             )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = authState is AuthFlowUiState.Success) {
-                    val success = authState as? AuthFlowUiState.Success
-                    if (success != null) {
-                        val successMsg = if (success.isNewUser || success.mode == AuthActionMode.CREATE_ACCOUNT) {
-                            strings.authSuccessCreateAccount
-                        } else {
-                            strings.authSuccessSignIn
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_success_card")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CheckCircle,
-                                    contentDescription = successMsg,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Column {
-                                    Text(
-                                        text = successMsg,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    val identity = success.displayName.ifBlank { success.email }
-                                    if (identity.isNotBlank()) {
-                                        Text(
-                                            text = identity,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -559,7 +515,6 @@ fun AuthScreen(
                     }
                 }
 
-                // Sign In Button -> Bound to FirebaseAuthCoordinator (AuthActionMode.SIGN_IN)
                 Button(
                     onClick = { startFirebaseAuthFlow(AuthActionMode.SIGN_IN) },
                     enabled = !isAuthenticating,
@@ -593,14 +548,13 @@ fun AuthScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = strings.authSignInButton,
+                            text = if (isRtl) "تسجيل الدخول عبر Google" else "Sign In with Google",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
 
-                // Create Account Button -> Navigates directly to dedicated SignUpScreen
                 OutlinedButton(
                     onClick = {
                         cancelOngoingAuth()
@@ -623,14 +577,13 @@ fun AuthScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = strings.authCreateAccountButton,
+                        text = if (isRtl) "إنشاء حساب جديد" else "Create New Account",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
-                // Skip Button -> Cancels any pending silent/auth job and navigates directly to Home
                 TextButton(
                     onClick = {
                         cancelOngoingAuth()
@@ -640,8 +593,15 @@ fun AuthScreen(
                         .minimumInteractiveComponentSize()
                         .testTag("skip_to_home_button")
                 ) {
+                    Icon(
+                        imageVector = Icons.Filled.AccountCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = strings.authSkipButton,
+                        text = if (isRtl) "فتح الملف الشخصي وإدارة الجلسات" else "Open Profile & Session Hub",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.secondary
@@ -653,8 +613,8 @@ fun AuthScreen(
 }
 
 @Composable
-private fun AuthFeatureRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun VaultHighlightRow(
+    icon: ImageVector,
     text: String
 ) {
     Row(
