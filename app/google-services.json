@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "PUT_CLIENT_ID_HERE.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.madar.global",
+            "certificate_hash": "d3f864c667936608389c53ec8037f623f0af0088"
+          }
+        },
+        {
           "client_id": "1020699466452-80shg0n3745gja3m4eqm50o65n4cus0e.apps.googleusercontent.com",
           "client_type": 3
         }
@@ -64,13 +72,4 @@
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "1020699466452-80shg0n3745gja3m4eqm50o65n4cus0e.apps.googleusercontent.com",
-              "client_type": 3
-            }
-          ]
-        }
-      }
-    }
-  ],
-  "configuration_version": "1"
-}
+              "client_id": "1020699466452-80shg0n3745gja3m4eqm50o65
