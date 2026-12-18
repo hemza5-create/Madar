@@ -77,7 +77,10 @@ enum class NewsPublisherSource(
         countryEn = "Global",
         regionGroup = NewsRegionGroup.GLOBAL,
         rssUrl = "https://feeds.reuters.com/reuters/topNews",
-        fallbackRssUrls = listOf("https://www.reuters.com/rssFeed/topNews"),
+        fallbackRssUrls = listOf(
+            "https://www.reuters.com/rssFeed/topNews",
+            "https://news.google.com/rss/search?q=site:reuters.com&hl=en-US&gl=US&ceid=US:en"
+        ),
         editorialSubmissionUrl = "https://www.reuters.com/info-pages/contact-us/",
         homeUrl = "https://www.reuters.com",
         brandColorHex = 0xFFFF6D00
@@ -90,7 +93,10 @@ enum class NewsPublisherSource(
         countryEn = "USA",
         regionGroup = NewsRegionGroup.GLOBAL,
         rssUrl = "https://rss.cnn.com/rss/edition.rss",
-        fallbackRssUrls = listOf("https://rss.cnn.com/rss/edition_world.rss"),
+        fallbackRssUrls = listOf(
+            "https://rss.cnn.com/rss/edition_world.rss",
+            "https://news.google.com/rss/search?q=site:cnn.com&hl=en-US&gl=US&ceid=US:en"
+        ),
         editorialSubmissionUrl = "https://edition.cnn.com/feedback/",
         homeUrl = "https://edition.cnn.com",
         brandColorHex = 0xFFCC0000
@@ -130,8 +136,9 @@ enum class NewsPublisherSource(
         regionGroup = NewsRegionGroup.MIDDLE_EAST_WORLD,
         rssUrl = "https://www.aljazeera.net/opensite/rss/all-articles",
         fallbackRssUrls = listOf(
+            "https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9",
             "https://www.aljazeera.net/opensite/rss/allarticles",
-            "https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9"
+            "https://news.google.com/rss/search?q=site:aljazeera.net&hl=ar&gl=QA&ceid=QA:ar"
         ),
         editorialSubmissionUrl = "https://www.aljazeera.net/contact-us",
         homeUrl = "https://www.aljazeera.net",
@@ -148,7 +155,8 @@ enum class NewsPublisherSource(
         rssUrl = "https://www.alarabiya.net/rss/recent-articles",
         fallbackRssUrls = listOf(
             "https://www.alarabiya.net/tools/mrss",
-            "https://english.alarabiya.net/tools/mrss"
+            "https://english.alarabiya.net/tools/mrss",
+            "https://news.google.com/rss/search?q=site:alarabiya.net&hl=ar&gl=AE&ceid=AE:ar"
         ),
         editorialSubmissionUrl = "https://www.alarabiya.net/tools/contact-us",
         homeUrl = "https://www.alarabiya.net",
@@ -205,7 +213,11 @@ enum class NewsPublisherSource(
         countryEn = "Japan",
         regionGroup = NewsRegionGroup.MIDDLE_EAST_WORLD,
         rssUrl = "https://www3.nhk.or.jp/nhkworld/rss/news/rss.xml",
-        fallbackRssUrls = listOf("https://www3.nhk.or.jp/nhkworld/en/news/rss.xml"),
+        fallbackRssUrls = listOf(
+            "https://www3.nhk.or.jp/nhkworld/en/news/rss.xml",
+            "https://news.google.com/rss/search?q=site:nhk.or.jp+nhkworld&hl=en-US&gl=US&ceid=US:en",
+            "https://www3.nhk.or.jp/rss/news/cat0.xml"
+        ),
         editorialSubmissionUrl = "https://www3.nhk.or.jp/nhkworld/en/contact/",
         homeUrl = "https://www3.nhk.or.jp/nhkworld/",
         brandColorHex = 0xFF0055AA
@@ -723,8 +735,9 @@ class GlobalNewsRssRepository(
     companion object {
         private val defaultHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
-                .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(15, TimeUnit.SECONDS)
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .callTimeout(14, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .build()

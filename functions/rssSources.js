@@ -13,7 +13,10 @@ const RSS_FEEDS = [
     country: "Global",
     region: "global",
     url: "https://feeds.reuters.com/reuters/topNews",
-    fallbackUrls: ["https://www.reuters.com/rssFeed/topNews"]
+    fallbackUrls: [
+      "https://www.reuters.com/rssFeed/topNews",
+      "https://news.google.com/rss/search?q=site:reuters.com&hl=en-US&gl=US&ceid=US:en"
+    ]
   },
   {
     id: "cnn",
@@ -21,7 +24,10 @@ const RSS_FEEDS = [
     country: "USA",
     region: "global",
     url: "https://rss.cnn.com/rss/edition.rss",
-    fallbackUrls: ["https://rss.cnn.com/rss/edition_world.rss"]
+    fallbackUrls: [
+      "https://rss.cnn.com/rss/edition_world.rss",
+      "https://news.google.com/rss/search?q=site:cnn.com&hl=en-US&gl=US&ceid=US:en"
+    ]
   },
   {
     id: "nytimes",
@@ -46,8 +52,9 @@ const RSS_FEEDS = [
     region: "middle_east_world",
     url: "https://www.aljazeera.net/opensite/rss/all-articles",
     fallbackUrls: [
+      "https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9",
       "https://www.aljazeera.net/opensite/rss/allarticles",
-      "https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9"
+      "https://news.google.com/rss/search?q=site:aljazeera.net&hl=ar&gl=QA&ceid=QA:ar"
     ]
   },
   {
@@ -58,7 +65,8 @@ const RSS_FEEDS = [
     url: "https://www.alarabiya.net/rss/recent-articles",
     fallbackUrls: [
       "https://www.alarabiya.net/tools/mrss",
-      "https://english.alarabiya.net/tools/mrss"
+      "https://english.alarabiya.net/tools/mrss",
+      "https://news.google.com/rss/search?q=site:alarabiya.net&hl=ar&gl=AE&ceid=AE:ar"
     ]
   },
   {
@@ -94,7 +102,11 @@ const RSS_FEEDS = [
     country: "Japan",
     region: "middle_east_world",
     url: "https://www3.nhk.or.jp/nhkworld/rss/news/rss.xml",
-    fallbackUrls: ["https://www3.nhk.or.jp/nhkworld/en/news/rss.xml"]
+    fallbackUrls: [
+      "https://www3.nhk.or.jp/nhkworld/en/news/rss.xml",
+      "https://news.google.com/rss/search?q=site:nhk.or.jp+nhkworld&hl=en-US&gl=US&ceid=US:en",
+      "https://www3.nhk.or.jp/rss/news/cat0.xml"
+    ]
   }
 ];
 
