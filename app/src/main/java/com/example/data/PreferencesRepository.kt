@@ -275,4 +275,10 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.FCM_TOKEN] = token
         }
     }
+
+    suspend fun clearAllUserData() {
+        context.madarDataStore.edit { prefs ->
+            prefs.clear()
+        }
+    }
 }

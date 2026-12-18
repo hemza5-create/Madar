@@ -167,7 +167,9 @@ data class MediaContentItem(
     val isFeatured: Boolean = false,
     val isUserSubmitted: Boolean = false,
     val isLiveTrending: Boolean = false,
-    val externalSourceUrl: String? = null
+    val externalSourceUrl: String? = null,
+    val localMediaPath: String? = null,
+    val localMediaMimeType: String? = null
 )
 
 data class ShareRecord(

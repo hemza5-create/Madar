@@ -31,11 +31,14 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -46,7 +49,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.ui.components.MadarMediaImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -92,12 +97,14 @@ fun DetailScreen(
     onVotePoll: (Int) -> Unit,
     onOpenShareSheet: () -> Unit,
     onQuickSharePlatform: (SocialPlatform) -> Unit,
+    onEditSubmission: (() -> Unit)? = null,
     onDeleteSubmission: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isArabic = language == GlobalLanguage.ARABIC
     val strings = AppStrings.of(language)
     var subtitleLang by remember(language) { mutableStateOf(language) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -163,9 +170,23 @@ fun DetailScreen(
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
+                    if (item.isUserSubmitted && onEditSubmission != null) {
+                        IconButton(
+                            onClick = onEditSubmission,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("detail_edit_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Edit,
+                                contentDescription = if (isArabic) "تعديل المحتوى" else "Edit submission",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     if (item.isUserSubmitted && onDeleteSubmission != null) {
                         IconButton(
-                            onClick = onDeleteSubmission,
+                            onClick = { showDeleteConfirm = true },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("detail_delete_button")
@@ -194,8 +215,9 @@ fun DetailScreen(
                     language = language
                 )
                 ContentType.ITEM, ContentType.ALL -> {
-                    Image(
-                        painter = painterResource(id = item.imageRes),
+                    MadarMediaImage(
+                        localMediaPath = item.localMediaPath,
+                        fallbackRes = item.imageRes,
                         contentDescription = item.title.get(language),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -388,6 +410,40 @@ fun DetailScreen(
             Spacer(modifier = Modifier.height(24.dp))
         }
     }
+
+    if (showDeleteConfirm && onDeleteSubmission != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = {
+                Text(if (isArabic) "حذف المحتوى نهائياً؟" else "Delete Content Permanently?")
+            },
+            text = {
+                Text(
+                    if (isArabic) {
+                        "سيتم حذف أي ملف مرفق نهائياً من التخزين أولاً ثم إزالة السجل من قاعدة البيانات دون سلة محذوفات."
+                    } else {
+                        "Any attached media file will be permanently deleted from storage first, followed by permanent removal from the database."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteSubmission()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(if (isArabic) "حذف نهائي" else "Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text(if (isArabic) "إلغاء" else "Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -437,8 +493,9 @@ private fun ZoomablePhotoStage(
                 }
                 .testTag("zoomable_image_stage")
         ) {
-            Image(
-                painter = painterResource(id = item.imageRes),
+            MadarMediaImage(
+                localMediaPath = item.localMediaPath,
+                fallbackRes = item.imageRes,
                 contentDescription = item.title.get(language),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

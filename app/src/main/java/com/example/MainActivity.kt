@@ -71,6 +71,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.AccountRepository
 import com.example.data.PersistedUserState
 import com.example.data.PreferencesRepository
 import com.example.data.SubmissionRepository
@@ -85,6 +86,7 @@ import com.example.sharing.SocialShareManager
 import com.example.social.SocialSdkDispatcher
 import com.example.sync.BackgroundSyncScheduler
 import com.example.ui.MadarViewModel
+import com.example.ui.components.AccountManagementBottomSheet
 import com.example.ui.components.AnimatedCosmicBackdrop
 import com.example.ui.components.DirectShareBottomSheet
 import com.example.ui.components.MadarTopHeader
@@ -195,6 +197,7 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
     }
     var skippedToHome by rememberSaveable { mutableStateOf(false) }
     var justSignedOut by rememberSaveable { mutableStateOf(false) }
+    var justDeletedAccount by rememberSaveable { mutableStateOf(false) }
     var lastAuthSuccess by remember { mutableStateOf<AuthFlowUiState.Success?>(null) }
 
     val systemDark = isSystemInDarkTheme()
@@ -207,6 +210,7 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
         if (activeUser != null) {
             skippedToHome = false
             justSignedOut = false
+            justDeletedAccount = false
             runCatching { sessionTokenManager.persistFirebaseUser(activeUser) }
             rootScreen = RootScreen.HOME
         } else if (rootScreen == RootScreen.HOME && !skippedToHome) {
@@ -217,6 +221,7 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
     val performFullSignOut: () -> Unit = {
         rootScope.launch {
             justSignedOut = true
+            justDeletedAccount = false
             lastAuthSuccess = null
             skippedToHome = false
             FirebaseAuthCoordinator.signOutAndClearSession(
@@ -226,6 +231,14 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
             )
             rootScreen = RootScreen.AUTH
         }
+    }
+
+    val onAccountDeletedComplete: () -> Unit = {
+        justDeletedAccount = true
+        justSignedOut = true
+        lastAuthSuccess = null
+        skippedToHome = false
+        rootScreen = RootScreen.AUTH
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
@@ -246,7 +259,11 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                                 language = persisted.language,
                                 isDark = isDark,
                                 justSignedOut = justSignedOut,
-                                onConsumeSignedOutNotice = { justSignedOut = false },
+                                justDeletedAccount = justDeletedAccount,
+                                onConsumeSignedOutNotice = {
+                                    justSignedOut = false
+                                    justDeletedAccount = false
+                                },
                                 onCycleLanguage = {
                                     val entries = GlobalLanguage.entries
                                     val next = entries[(entries.indexOf(persisted.language) + 1) % entries.size]
@@ -257,16 +274,19 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                                 },
                                 onAuthSuccess = { successState ->
                                     justSignedOut = false
+                                    justDeletedAccount = false
                                     skippedToHome = false
                                     lastAuthSuccess = successState
                                     rootScreen = RootScreen.HOME
                                 },
                                 onOpenCreateAccount = {
                                     justSignedOut = false
+                                    justDeletedAccount = false
                                     rootScreen = RootScreen.SIGN_UP
                                 },
                                 onSkipToHome = {
                                     justSignedOut = false
+                                    justDeletedAccount = false
                                     skippedToHome = true
                                     rootScreen = RootScreen.HOME
                                 }
@@ -281,6 +301,7 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                                 },
                                 onAuthSuccess = { successState ->
                                     justSignedOut = false
+                                    justDeletedAccount = false
                                     skippedToHome = false
                                     lastAuthSuccess = successState
                                     rootScreen = RootScreen.HOME
@@ -299,20 +320,31 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                                             val app = checkNotNull(this[APPLICATION_KEY]) {
                                                 "APPLICATION_KEY missing from CreationExtras"
                                             }
-                                            val repo = if (user != null) {
+                                            val firestore = if (user != null) {
                                                 runCatching {
                                                     val databaseId = app.getString(R.string.firestore_database_id)
-                                                    SubmissionRepository(FirebaseFirestore.getInstance(databaseId))
+                                                    FirebaseFirestore.getInstance(databaseId)
                                                 }.getOrNull()
                                             } else {
                                                 null
+                                            }
+                                            val repo = firestore?.let { SubmissionRepository(it, auth) }
+                                            val accountRepo = firestore?.let {
+                                                AccountRepository(
+                                                    appContext = app.applicationContext,
+                                                    db = it,
+                                                    auth = auth,
+                                                    prefsRepo = PreferencesRepository(app.applicationContext),
+                                                    sessionTokenManager = SessionTokenManager(app.applicationContext)
+                                                )
                                             }
                                             MadarViewModel(
                                                 app = app,
                                                 currentUserId = user?.uid ?: "",
                                                 defaultAuthorName = user?.displayName ?: "",
                                                 prefsRepo = PreferencesRepository(app.applicationContext),
-                                                submissionRepo = repo
+                                                submissionRepo = repo,
+                                                accountRepo = accountRepo
                                             )
                                         }
                                     }
@@ -322,12 +354,15 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                                     isSignedIn = user != null,
                                     userEmail = user?.email.orEmpty(),
                                     hasSavedSessionToken = savedSession?.isActive == true,
+                                    credentialManager = credentialManager,
                                     initialAuthSuccess = lastAuthSuccess,
                                     onConsumeAuthSuccess = { lastAuthSuccess = null },
                                     onSignOut = performFullSignOut,
+                                    onAccountDeleted = onAccountDeletedComplete,
                                     onRequestAuthScreen = {
                                         skippedToHome = false
                                         justSignedOut = false
+                                        justDeletedAccount = false
                                         rootScreen = RootScreen.AUTH
                                     }
                                 )
@@ -346,9 +381,11 @@ fun MadarApp(
     isSignedIn: Boolean = true,
     userEmail: String = "",
     hasSavedSessionToken: Boolean = false,
+    credentialManager: CredentialManager? = null,
     initialAuthSuccess: AuthFlowUiState.Success? = null,
     onConsumeAuthSuccess: () -> Unit = {},
     onSignOut: () -> Unit = {},
+    onAccountDeleted: () -> Unit = {},
     onRequestAuthScreen: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -653,6 +690,7 @@ fun MadarApp(
                                             onRequestAuthScreen()
                                         }
                                     },
+                                    onOpenAccountManagement = viewModel::openAccountManagementSheet,
                                     onOpenItem = { item ->
                                         navController.navigate(Routes.detail(item.id))
                                     },
@@ -689,6 +727,11 @@ fun MadarApp(
                                             )
                                             viewModel.executeDirectShare(item, platform, formatted, context)
                                         },
+                                        onEditSubmission = if (item.isUserSubmitted) {
+                                            { viewModel.openEditSubmissionSheet(item.id) }
+                                        } else {
+                                            null
+                                        },
                                         onDeleteSubmission = if (item.isUserSubmitted) {
                                             {
                                                 viewModel.deleteUserSubmission(item.id) {
@@ -711,11 +754,43 @@ fun MadarApp(
     if (uiState.isSubmitSheetOpen) {
         SubmitContentBottomSheet(
             language = uiState.language,
-            defaultAuthorName = uiState.defaultAuthorName,
+            defaultAuthorName = uiState.effectiveAuthorName,
             isSubmitting = uiState.isSubmittingContent,
             errorMessage = uiState.submitErrorMessage,
+            editingSubmission = uiState.editingSubmission,
             onDismiss = viewModel::dismissSubmitSheet,
             onSubmit = viewModel::submitNewContent
+        )
+    }
+
+    if (uiState.accountManagement.isAccountSheetOpen && isSignedIn) {
+        AccountManagementBottomSheet(
+            language = uiState.language,
+            userEmail = userEmail,
+            defaultDisplayName = uiState.effectiveAuthorName,
+            accountProfile = uiState.accountProfile,
+            userSubmissions = uiState.userSubmissions,
+            accountState = uiState.accountManagement,
+            availableIdentityChallenges = uiState.availableIdentityChallenges,
+            onDismiss = viewModel::dismissAccountManagementSheet,
+            onSaveProfile = viewModel::updateAccountProfile,
+            onEditSubmission = { submission ->
+                viewModel.dismissAccountManagementSheet()
+                viewModel.openEditSubmissionSheet(submission.id)
+            },
+            onDeleteSubmission = { submission ->
+                viewModel.deleteUserSubmission(submission.id)
+            },
+            onSendVerificationEmail = viewModel::sendDeletionVerificationEmail,
+            onClearDeletionError = viewModel::clearDeletionError,
+            onConfirmPermanentDeleteAccount = { verification ->
+                viewModel.executePermanentAccountDeletion(
+                    verification = verification,
+                    hostContext = context,
+                    credentialManager = credentialManager,
+                    onAccountDeleted = onAccountDeleted
+                )
+            }
         )
     }
 

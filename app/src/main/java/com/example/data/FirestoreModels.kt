@@ -65,6 +65,20 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
 
 @Keep
 @IgnoreExtraProperties
+data class AccountProfile(
+    @DocumentId val id: String = "main",
+    val userId: String = "",
+    val displayName: String = "",
+    val bio: String = "",
+    val location: String = "",
+    val avatarPath: String? = null,
+    val avatarMimeType: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class UserSubmission(
     @DocumentId val id: String = "",
     val userId: String = "",
@@ -82,6 +96,8 @@ data class UserSubmission(
     val sharesCount: Long = 0L,
     val durationSeconds: Long = 60L,
     val readMinutes: Long = 3L,
+    val mediaPath: String? = null,
+    val mediaMimeType: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -111,7 +127,9 @@ data class SubmissionInput(
     val templateKey: String,
     val hashtags: List<String>,
     val durationSeconds: Int = 60,
-    val readMinutes: Int = 3
+    val readMinutes: Int = 3,
+    val mediaPath: String? = null,
+    val mediaMimeType: String? = null
 )
 
 enum class CoverTemplateOption(
@@ -166,7 +184,9 @@ fun UserSubmission.toMediaContentItem(): MediaContentItem {
         baseShares = sharesCount.toInt().coerceAtLeast(0),
         hashtags = hashtags.ifEmpty { listOf("#Madar", "#مدار") },
         isFeatured = false,
-        isUserSubmitted = true
+        isUserSubmitted = true,
+        localMediaPath = mediaPath?.takeIf { it.isNotBlank() },
+        localMediaMimeType = mediaMimeType?.takeIf { it.isNotBlank() }
     )
 }
 

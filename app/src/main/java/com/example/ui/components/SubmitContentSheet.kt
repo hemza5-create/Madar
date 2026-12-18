@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -26,11 +30,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,17 +69,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.CoverTemplateOption
 import com.example.data.SubmissionInput
+import com.example.data.UserSubmission
 import com.example.model.AppStrings
 import com.example.model.ContentType
 import com.example.model.GlobalLanguage
 import com.example.model.TopicCategory
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -81,29 +93,89 @@ fun SubmitContentBottomSheet(
     defaultAuthorName: String,
     isSubmitting: Boolean,
     errorMessage: String?,
+    editingSubmission: UserSubmission? = null,
     onDismiss: () -> Unit,
-    onSubmit: (SubmissionInput) -> Unit
+    onSubmit: (input: SubmissionInput, pickedMediaUri: Uri?, removeExistingMedia: Boolean) -> Unit
 ) {
     val isArabic = language == GlobalLanguage.ARABIC
+    val isEditing = editingSubmission != null
     val strings = AppStrings.of(language)
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var selectedType by remember { mutableStateOf(ContentType.VIDEO) }
-    var selectedCategory by remember { mutableStateOf(TopicCategory.CULTURE) }
-    var selectedTemplate by remember { mutableStateOf(CoverTemplateOption.HERO_GLOBAL) }
-    var title by remember { mutableStateOf("") }
-    var summary by remember { mutableStateOf("") }
-    var fullStory by remember { mutableStateOf("") }
-    var culturalInsight by remember { mutableStateOf("") }
-    var authorName by remember { mutableStateOf(defaultAuthorName.ifBlank { if (isArabic) "مبدع مدار" else "Madar Creator" }) }
-    var location by remember { mutableStateOf(if (isArabic) "القاهرة • الرياض • دبي" else "Global Community") }
-    var durationSeconds by remember { mutableFloatStateOf(75f) }
-    var readMinutes by remember { mutableFloatStateOf(4f) }
-    var newTagInput by remember { mutableStateOf("") }
-    val hashtags = remember {
-        mutableStateListOf("#مدار", "#GlobalUnderstanding", "#CultureConnect")
+    var selectedType by remember(editingSubmission?.id) {
+        mutableStateOf(
+            enumValues<ContentType>()
+                .firstOrNull { it.name == editingSubmission?.contentType && it != ContentType.ALL }
+                ?: ContentType.VIDEO
+        )
     }
+    var selectedCategory by remember(editingSubmission?.id) {
+        mutableStateOf(
+            enumValues<TopicCategory>()
+                .firstOrNull { it.name == editingSubmission?.topicCategory && it != TopicCategory.ALL }
+                ?: TopicCategory.CULTURE
+        )
+    }
+    var selectedTemplate by remember(editingSubmission?.id) {
+        mutableStateOf(
+            CoverTemplateOption.entries.firstOrNull { it.key == editingSubmission?.templateKey }
+                ?: CoverTemplateOption.HERO_GLOBAL
+        )
+    }
+    var title by remember(editingSubmission?.id) {
+        mutableStateOf(editingSubmission?.title.orEmpty())
+    }
+    var summary by remember(editingSubmission?.id) {
+        mutableStateOf(editingSubmission?.summary.orEmpty())
+    }
+    var fullStory by remember(editingSubmission?.id) {
+        mutableStateOf(editingSubmission?.fullStory.orEmpty())
+    }
+    var culturalInsight by remember(editingSubmission?.id) {
+        mutableStateOf(editingSubmission?.culturalInsight.orEmpty())
+    }
+    var authorName by remember(editingSubmission?.id, defaultAuthorName) {
+        mutableStateOf(
+            editingSubmission?.authorName?.takeIf { it.isNotBlank() }
+                ?: defaultAuthorName.ifBlank { if (isArabic) "مبدع مدار" else "Madar Creator" }
+        )
+    }
+    var location by remember(editingSubmission?.id) {
+        mutableStateOf(
+            editingSubmission?.location?.takeIf { it.isNotBlank() }
+                ?: if (isArabic) "القاهرة • الرياض • دبي" else "Global Community"
+        )
+    }
+    var durationSeconds by remember(editingSubmission?.id) {
+        mutableFloatStateOf((editingSubmission?.durationSeconds ?: 75L).toFloat().coerceIn(15f, 300f))
+    }
+    var readMinutes by remember(editingSubmission?.id) {
+        mutableFloatStateOf((editingSubmission?.readMinutes ?: 4L).toFloat().coerceIn(1f, 20f))
+    }
+    var newTagInput by remember { mutableStateOf("") }
+    val hashtags = remember(editingSubmission?.id) {
+        mutableStateListOf<String>().apply {
+            val initialTags = editingSubmission?.hashtags?.takeIf { it.isNotEmpty() }
+                ?: listOf("#مدار", "#GlobalUnderstanding", "#CultureConnect")
+            addAll(initialTags)
+        }
+    }
+    var pickedMediaUri by remember(editingSubmission?.id) { mutableStateOf<Uri?>(null) }
+    var removeExistingMedia by remember(editingSubmission?.id) { mutableStateOf(false) }
     var localValidationError by remember { mutableStateOf<String?>(null) }
+
+    val existingMediaPath = editingSubmission?.mediaPath?.takeIf { it.isNotBlank() && !removeExistingMedia }
+
+    val mediaPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pickedMediaUri = uri
+            removeExistingMedia = false
+            localValidationError = null
+        }
+    }
 
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -119,7 +191,7 @@ fun SubmitContentBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
@@ -137,15 +209,21 @@ fun SubmitContentBottomSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isArabic) "إرسال محتوى جديد إلى Madar" else "Submit New Content to Madar",
+                        text = when {
+                            isEditing && isArabic -> "تعديل المحتوى المنشور"
+                            isEditing -> "Edit Published Content"
+                            isArabic -> "إرسال محتوى جديد إلى Madar"
+                            else -> "Submit New Content to Madar"
+                        },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = if (isArabic) {
-                            "أضف فيديو أو مقالاً أو صورة وسيتم حفظها ومزامنتها تلقائياً"
-                        } else {
-                            "Publish a video, story item, or photo with automatic cloud sync"
+                        text = when {
+                            isEditing && isArabic -> "حدّث البيانات أو استبدل الملف المرفق؛ سيتم حذف الملف القديم نهائياً."
+                            isEditing -> "Update details or replace attached file; old files are permanently deleted."
+                            isArabic -> "أضف فيديو أو مقالاً أو صورة وسيتم حفظها ومزامنتها تلقائياً"
+                            else -> "Publish a video, story item, or photo with automatic cloud sync"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -163,40 +241,162 @@ fun SubmitContentBottomSheet(
                 }
             }
 
-            // Smart Sample Fill Button
-            OutlinedButton(
-                onClick = {
-                    localValidationError = null
-                    if (isArabic) {
-                        title = "ليالي الفنون الرقمية: التقاء الخط العربي بالتصميم التفاعلي"
-                        summary = "تجربة بصرية تفاعلية تستعرض كيف يبتكر الشباب جسوراً بصرية حديثة بين التراث والتقنية."
-                        fullStory = "في ورش عمل مفتوحة عبر عدة مدن، يجتمع المصممون لدمج الخط العربي والزخارف الهندسية مع الإضاءة التفاعلية والموسيقى الحيّة لإنتاج أعمال ملهمة تشارَك مع العالم."
-                        culturalInsight = "القصص التي تمزج التراث بالابتكار الحديث تحصد أعلى تفاعل عالمي."
-                        location = "الرياض • الدوحة • لندن"
-                    } else {
-                        title = "Digital Calligraphy Nights: Where Heritage Meets Motion"
-                        summary = "An interactive showcase uniting classic geometric art with contemporary digital projection."
-                        fullStory = "Creators across regional cultural hubs collaborate in open studios to transform timeless scripts into living interactive installations shared worldwide."
-                        culturalInsight = "Blending heritage craft with modern tech drives strong cross-cultural dialogue."
-                        location = "Amman • Cairo • Barcelona"
-                    }
-                },
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("submit_smart_fill_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.AutoAwesome,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(if (isArabic) "تعبئة نموذج جاهز للتجربة السريعة" else "Quick-Fill Inspiration Template")
+            if (!isEditing) {
+                OutlinedButton(
+                    onClick = {
+                        localValidationError = null
+                        if (isArabic) {
+                            title = "ليالي الفنون الرقمية: التقاء الخط العربي بالتصميم التفاعلي"
+                            summary = "تجربة بصرية تفاعلية تستعرض كيف يبتكر الشباب جسوراً بصرية حديثة بين التراث والتقنية."
+                            fullStory = "في ورش عمل مفتوحة عبر عدة مدن، يجتمع المصممون لدمج الخط العربي والزخارف الهندسية مع الإضاءة التفاعلية والموسيقى الحيّة لإنتاج أعمال ملهمة تشارَك مع العالم."
+                            culturalInsight = "القصص التي تمزج التراث بالابتكار الحديث تحصد أعلى تفاعل عالمي."
+                            location = "الرياض • الدوحة • لندن"
+                        } else {
+                            title = "Digital Calligraphy Nights: Where Heritage Meets Motion"
+                            summary = "An interactive showcase uniting classic geometric art with contemporary digital projection."
+                            fullStory = "Creators across regional cultural hubs collaborate in open studios to transform timeless scripts into living interactive installations shared worldwide."
+                            culturalInsight = "Blending heritage craft with modern tech drives strong cross-cultural dialogue."
+                            location = "Amman • Cairo • Barcelona"
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("submit_smart_fill_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (isArabic) "تعبئة نموذج جاهز للتجربة السريعة" else "Quick-Fill Inspiration Template")
+                }
             }
 
-            // Content Type Selector
+            // Custom Media Attachment Section (with real permanent replacement/deletion)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = if (isArabic) "ملف وسائط مخصّص (صورة أو فيديو)" else "Attached Media File (Photo or Video)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (pickedMediaUri != null || existingMediaPath != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(130.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        ) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(pickedMediaUri ?: File(existingMediaPath!!))
+                                    .crossfade(true)
+                                    .build(),
+                                placeholder = painterResource(id = selectedTemplate.drawableRes),
+                                error = painterResource(id = selectedTemplate.drawableRes),
+                                contentDescription = if (isArabic) "معاينة الملف المرفق" else "Attached file preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color.Black.copy(alpha = 0.72f),
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(8.dp)
+                            ) {
+                                Text(
+                                    text = if (pickedMediaUri != null) {
+                                        if (isArabic) "ملف جديد (سيستبدل القديم نهائياً)" else "New file (replaces old permanently)"
+                                    } else {
+                                        File(existingMediaPath!!).name
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val visualType = when (selectedType) {
+                                    ContentType.VIDEO -> ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                                    else -> ActivityResultContracts.PickVisualMedia.ImageOnly
+                                }
+                                mediaPickerLauncher.launch(PickVisualMediaRequest(visualType))
+                            },
+                            enabled = !isSubmitting,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("submit_pick_media_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AddPhotoAlternate,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when {
+                                    pickedMediaUri != null || existingMediaPath != null ->
+                                        if (isArabic) "استبدال الملف" else "Replace File"
+                                    isArabic -> "إرفاق ملف"
+                                    else -> "Attach File"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (pickedMediaUri != null || existingMediaPath != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    pickedMediaUri = null
+                                    removeExistingMedia = true
+                                },
+                                enabled = !isSubmitting,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("submit_remove_media_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteForever,
+                                    contentDescription = if (isArabic) "حذف الملف نهائياً" else "Delete file permanently",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (isArabic) "حذف الملف" else "Remove")
+                            }
+                        }
+                    }
+                }
+            }
+
             Text(
                 text = if (isArabic) "نوع المحتوى:" else "Content Format:",
                 style = MaterialTheme.typography.labelLarge
@@ -239,7 +439,6 @@ fun SubmitContentBottomSheet(
                 }
             }
 
-            // Topic Category Selector
             Text(
                 text = if (isArabic) "التصنيف الموضوعي:" else "Topic Category:",
                 style = MaterialTheme.typography.labelLarge
@@ -279,9 +478,8 @@ fun SubmitContentBottomSheet(
                 }
             }
 
-            // Visual Cover Template Picker
             Text(
-                text = if (isArabic) "الغلاف البصري:" else "Visual Cover Scene:",
+                text = if (isArabic) "الغلاف البصري الافتراضي:" else "Fallback Cover Scene:",
                 style = MaterialTheme.typography.labelLarge
             )
             Row(
@@ -340,7 +538,6 @@ fun SubmitContentBottomSheet(
                 }
             }
 
-            // Duration or Read-Time Slider
             if (selectedType == ContentType.VIDEO) {
                 val secs = durationSeconds.toInt()
                 Text(
@@ -449,7 +646,6 @@ fun SubmitContentBottomSheet(
                 )
             }
 
-            // Interactive Hashtags Manager
             Text(
                 text = if (isArabic) "الوسوم التفاعلية (${hashtags.size}/10):" else "Interactive Hashtags (${hashtags.size}/10):",
                 style = MaterialTheme.typography.labelLarge
@@ -552,7 +748,9 @@ fun SubmitContentBottomSheet(
                                     hashtags = hashtags.toList(),
                                     durationSeconds = durationSeconds.toInt(),
                                     readMinutes = readMinutes.toInt()
-                                )
+                                ),
+                                pickedMediaUri,
+                                removeExistingMedia
                             )
                         }
                     }
@@ -576,16 +774,27 @@ fun SubmitContentBottomSheet(
                         strokeWidth = 2.5.dp
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text(if (isArabic) "جاري الإرسال والمزامنة..." else "Submitting & Syncing...")
+                    Text(
+                        if (isEditing) {
+                            if (isArabic) "جاري حفظ التعديلات..." else "Saving changes..."
+                        } else {
+                            if (isArabic) "جاري الإرسال والمزامنة..." else "Submitting & Syncing..."
+                        }
+                    )
                 } else {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        imageVector = if (isEditing) Icons.Filled.Save else Icons.AutoMirrored.Filled.Send,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isArabic) "نشر ومزامنة المحتوى الجديد" else "Publish & Sync New Content",
+                        text = when {
+                            isEditing && isArabic -> "حفظ التعديلات والمزامنة"
+                            isEditing -> "Save Changes & Sync"
+                            isArabic -> "نشر ومزامنة المحتوى الجديد"
+                            else -> "Publish & Sync New Content"
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )

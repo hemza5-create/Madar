@@ -80,6 +80,12 @@ interface PublishJobDao {
         """
     )
     suspend fun clearFinished()
+
+    @Query("DELETE FROM social_publish_jobs")
+    suspend fun deleteAll()
+
+    @Query("SELECT localMediaUri FROM social_publish_jobs WHERE localMediaUri IS NOT NULL")
+    suspend fun getAllLocalMediaUris(): List<String>
 }
 
 @Database(

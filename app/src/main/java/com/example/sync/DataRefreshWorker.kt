@@ -178,4 +178,10 @@ object BackgroundSyncScheduler {
             .mapNotNull { it }
             .distinctUntilChanged()
     }
+
+    fun cancelAllWork(context: Context) {
+        val workManager = WorkManager.getInstance(context.applicationContext)
+        workManager.cancelUniqueWork(PERIODIC_WORK_NAME)
+        workManager.cancelUniqueWork(IMMEDIATE_WORK_NAME)
+    }
 }

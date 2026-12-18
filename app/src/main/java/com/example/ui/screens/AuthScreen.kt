@@ -155,6 +155,7 @@ fun AuthScreen(
     language: GlobalLanguage,
     isDark: Boolean,
     justSignedOut: Boolean = false,
+    justDeletedAccount: Boolean = false,
     onConsumeSignedOutNotice: () -> Unit = {},
     onCycleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
@@ -393,11 +394,15 @@ fun AuthScreen(
                     }
                 }
 
-                AnimatedVisibility(visible = justSignedOut && authState is AuthFlowUiState.Idle) {
+                AnimatedVisibility(visible = (justSignedOut || justDeletedAccount) && authState is AuthFlowUiState.Idle) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
+                        color = if (justDeletedAccount) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+                        border = BorderStroke(
+                            1.dp,
+                            if (justDeletedAccount) MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
+                            else MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("auth_signed_out_banner")
@@ -410,18 +415,23 @@ fun AuthScreen(
                             Icon(
                                 imageVector = Icons.Filled.CheckCircle,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
+                                tint = if (justDeletedAccount) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = if (isRtl) {
-                                    "تم تسجيل الخروج ومسح رمز الدخول محلياً. يمكنك العودة بنفس الحساب أو اختيار حساب آخر."
-                                } else {
-                                    "Signed out and cleared local session token. Sign back in or switch accounts."
+                                text = when {
+                                    justDeletedAccount && isRtl ->
+                                        "تم حذف حسابك نهائياً: تم مسح جميع الملفات من التخزين ثم سجلات قاعدة البيانات وإلغاء جميع الجلسات."
+                                    justDeletedAccount ->
+                                        "Account permanently deleted: all storage files and database records were erased and all sessions revoked."
+                                    isRtl ->
+                                        "تم تسجيل الخروج ومسح رمز الدخول محلياً. يمكنك العودة بنفس الحساب أو اختيار حساب آخر."
+                                    else ->
+                                        "Signed out and cleared local session token. Sign back in or switch accounts."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                color = if (justDeletedAccount) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
                             )
                         }
                     }

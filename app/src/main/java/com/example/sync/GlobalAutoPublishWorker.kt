@@ -244,4 +244,11 @@ object GlobalAutoPublishScheduler {
             request
         )
     }
+
+    fun cancelAllWork(context: Context) {
+        val workManager = WorkManager.getInstance(context.applicationContext)
+        workManager.cancelUniqueWork(PERIODIC_GLOBAL_PUBLISH_WORK)
+        workManager.cancelUniqueWork(IMMEDIATE_GLOBAL_PUBLISH_WORK)
+        workManager.cancelAllWorkByTag("global_autopublish")
+    }
 }

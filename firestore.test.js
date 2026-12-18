@@ -201,3 +201,45 @@ test("Background sync_status rules allow owner create/update and block cross-use
     bobDb.collection("users").doc(ALICE_UID).collection("sync_status").doc("latest").get()
   );
 });
+
+test("UserProfile rules allow owner create/update/delete and block cross-user access or invalid length", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const profileRef = aliceDb.collection("users").doc(ALICE_UID).collection("profile").doc("main");
+  const ts = new Date(Date.now() - 4000);
+
+  await assertSucceeds(
+    profileRef.set({
+      userId: ALICE_UID,
+      displayName: "Layla Noor",
+      bio: "Storyteller & creator",
+      location: "Cairo",
+      avatarPath: "/data/user/0/com.aistudio.madar.global/files/users/alice_123/avatar/avatar_1.jpg",
+      avatarMimeType: "image/jpeg",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    profileRef.update({
+      displayName: "Layla N.",
+      avatarPath: null,
+      avatarMimeType: null,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  await assertFails(
+    profileRef.update({
+      displayName: "A",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("profile").doc("main").get()
+  );
+
+  await assertSucceeds(profileRef.delete());
+});

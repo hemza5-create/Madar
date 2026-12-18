@@ -53,6 +53,17 @@ import com.example.ui.components.ContentTypeBadge
 import com.example.ui.components.brandIcon
 import com.example.ui.components.surfaceTintColor
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.ManageAccounts
+import androidx.compose.material3.Button
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.ui.components.MadarMediaImage
+import java.io.File
+
 @Composable
 fun ImpactScreen(
     uiState: MadarUiState,
@@ -60,6 +71,7 @@ fun ImpactScreen(
     userEmail: String = "",
     hasSavedSessionToken: Boolean = false,
     onSignOutOrSwitchAccount: () -> Unit = {},
+    onOpenAccountManagement: () -> Unit = {},
     onOpenItem: (MediaContentItem) -> Unit,
     onOpenShareSheet: (MediaContentItem) -> Unit,
     modifier: Modifier = Modifier
@@ -97,20 +109,45 @@ fun ImpactScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val avatarFile = uiState.accountProfile?.avatarPath
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { File(it) }
+                        ?.takeIf { it.exists() }
+                    val context = LocalContext.current
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.VerifiedUser,
-                            contentDescription = null,
-                            tint = if (isSignedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        if (avatarFile != null) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context).data(avatarFile).build(),
+                                contentDescription = uiState.effectiveAuthorName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = if (isSignedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (isSignedIn) {
-                                    uiState.defaultAuthorName.ifBlank {
+                                    uiState.effectiveAuthorName.ifBlank {
                                         userEmail.ifBlank { if (isArabic) "حساب متصل" else "Connected Account" }
                                     }
                                 } else {
@@ -122,6 +159,8 @@ fun ImpactScreen(
                             )
                             Text(
                                 text = when {
+                                    isSignedIn && !uiState.accountProfile?.bio.isNullOrBlank() ->
+                                        uiState.accountProfile?.bio.orEmpty()
                                     isSignedIn && hasSavedSessionToken -> if (isArabic) {
                                         "الجلسة نشطة • رمز الدخول محفوظ محلياً للبقاء متصلاً"
                                     } else {
@@ -138,8 +177,32 @@ fun ImpactScreen(
                                         "Sign in to persist your session token"
                                     }
                                 },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (isSignedIn) {
+                        Button(
+                            onClick = onOpenAccountManagement,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("impact_manage_account_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ManageAccounts,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isArabic) "إدارة الحساب وتعديل المحتوى" else "Manage Account & Content",
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
@@ -319,8 +382,9 @@ fun ImpactScreen(
                             modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Image(
-                                painter = painterResource(id = saved.imageRes),
+                            MadarMediaImage(
+                                localMediaPath = saved.localMediaPath,
+                                fallbackRes = saved.imageRes,
                                 contentDescription = saved.title.get(language),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier

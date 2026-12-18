@@ -124,8 +124,9 @@ fun InteractiveVideoStage(
                     .clickable { isPlaying = !isPlaying }
                     .testTag("video_player_surface")
             ) {
-                Image(
-                    painter = painterResource(id = item.imageRes),
+                MadarMediaImage(
+                    localMediaPath = item.localMediaPath,
+                    fallbackRes = item.imageRes,
                     contentDescription = item.title.get(subtitleLang),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

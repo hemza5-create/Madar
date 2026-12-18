@@ -45,7 +45,20 @@ service cloud.firestore {
              data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 10000000 &&
              data.sharesCount is int && data.sharesCount >= 0 && data.sharesCount <= 10000000 &&
              data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 3600 &&
-             data.readMinutes is int && data.readMinutes >= 1 && data.readMinutes <= 60;
+             data.readMinutes is int && data.readMinutes >= 1 && data.readMinutes <= 60 &&
+             (!('mediaPath' in data) || data.mediaPath == null || (data.mediaPath is string && data.mediaPath.size() <= 512)) &&
+             (!('mediaMimeType' in data) || data.mediaMimeType == null || (data.mediaMimeType is string && data.mediaMimeType.size() <= 100));
+    }
+
+    function isValidProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80 &&
+             data.bio is string && data.bio.size() <= 300 &&
+             data.location is string && data.location.size() <= 80 &&
+             (!('avatarPath' in data) || data.avatarPath == null || (data.avatarPath is string && data.avatarPath.size() <= 512)) &&
+             (!('avatarMimeType' in data) || data.avatarMimeType == null || (data.avatarMimeType is string && data.avatarMimeType.size() <= 100));
     }
 
     function isValidSyncStatus(data, userId) {
@@ -75,7 +88,7 @@ service cloud.firestore {
                          'userId', 'authorName', 'location', 'title', 'summary', 'fullStory',
                          'culturalInsight', 'contentType', 'topicCategory', 'templateKey', 'hashtags',
                          'likesCount', 'sharesCount', 'durationSeconds', 'readMinutes',
-                         'createdAt', 'updatedAt'
+                         'mediaPath', 'mediaMimeType', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
@@ -92,10 +105,42 @@ service cloud.firestore {
                          'authorName', 'location', 'title', 'summary', 'fullStory',
                          'culturalInsight', 'contentType', 'topicCategory', 'templateKey',
                          'hashtags', 'likesCount', 'sharesCount', 'durationSeconds',
-                         'readMinutes', 'updatedAt'
+                         'readMinutes', 'mediaPath', 'mediaMimeType', 'updatedAt'
                        ]);
 
       allow delete: if isOwner(userId) && isValidId(userId) && isValidId(submissionId);
+    }
+
+    match /users/{userId}/profile/{profileId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(profileId);
+      allow list: if isOwner(userId) && isValidId(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidId(profileId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'bio', 'location', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'bio', 'location',
+                         'avatarPath', 'avatarMimeType', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidId(profileId) &&
+                       isValidProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'bio', 'location', 'avatarPath', 'avatarMimeType', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(profileId);
     }
 
     match /users/{userId}/sync_status/{statusId} {

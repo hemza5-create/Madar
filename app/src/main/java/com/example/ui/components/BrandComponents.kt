@@ -86,6 +86,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.annotation.DrawableRes
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import java.io.File
 import com.example.R
 import com.example.model.AppStrings
 import com.example.model.ContentType
@@ -101,6 +105,40 @@ import com.example.ui.theme.InstagramRose
 import com.example.ui.theme.TikTokAccent
 import com.example.ui.theme.TikTokInk
 import com.example.ui.theme.TwitterXInk
+
+@Composable
+fun MadarMediaImage(
+    localMediaPath: String?,
+    @DrawableRes fallbackRes: Int,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop
+) {
+    val context = LocalContext.current
+    val localFile = remember(localMediaPath) {
+        localMediaPath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+    }
+    if (localFile != null) {
+        AsyncImage(
+            model = ImageRequest.Builder(context)
+                .data(localFile)
+                .crossfade(true)
+                .build(),
+            placeholder = painterResource(id = fallbackRes),
+            error = painterResource(id = fallbackRes),
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            modifier = modifier
+        )
+    } else {
+        Image(
+            painter = painterResource(id = fallbackRes),
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            modifier = modifier
+        )
+    }
+}
 
 @Composable
 fun MadarWordmarkLogo(
@@ -602,8 +640,9 @@ fun DirectShareBottomSheet(
                     modifier = Modifier.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = painterResource(id = item.imageRes),
+                    MadarMediaImage(
+                        localMediaPath = item.localMediaPath,
+                        fallbackRes = item.imageRes,
                         contentDescription = item.title.get(language),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

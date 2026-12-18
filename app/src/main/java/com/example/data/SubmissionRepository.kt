@@ -179,6 +179,13 @@ class SubmissionRepository(
                 .distinct()
                 .take(10)
 
+            val cleanMediaPath = input.mediaPath?.trim()?.takeIf { it.isNotEmpty() && it.length <= 512 }
+            val cleanMediaMime = if (cleanMediaPath != null) {
+                input.mediaMimeType?.trim()?.takeIf { it.isNotEmpty() && it.length <= 100 }
+            } else {
+                null
+            }
+
             val docRef = db.collection("users")
                 .document(uid)
                 .collection("submissions")
@@ -201,6 +208,8 @@ class SubmissionRepository(
                 "sharesCount" to 0L,
                 "durationSeconds" to input.durationSeconds.toLong().coerceIn(0L, 3600L),
                 "readMinutes" to input.readMinutes.toLong().coerceIn(1L, 60L),
+                "mediaPath" to cleanMediaPath,
+                "mediaMimeType" to cleanMediaMime,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null } as Map<String, Any>
@@ -211,6 +220,85 @@ class SubmissionRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateSubmission(
+        userId: String,
+        submissionId: String,
+        input: SubmissionInput
+    ): Result<Unit> {
+        var docPath = "users/$userId/submissions/$submissionId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            require(submissionId.isNotBlank()) { "Submission ID must not be blank" }
+
+            val cleanAuthor = input.authorName.trim().take(80)
+            val cleanLocation = input.location.trim().take(80)
+            val cleanTitle = input.title.trim().take(140)
+            val cleanSummary = input.summary.trim().take(400)
+            val cleanFullStory = input.fullStory.trim().take(2000)
+            val cleanInsight = input.culturalInsight.trim().take(300)
+
+            require(cleanAuthor.isNotEmpty()) { "Author name is required" }
+            require(cleanLocation.isNotEmpty()) { "Location is required" }
+            require(cleanTitle.length >= 3) { "Title must be at least 3 characters" }
+            require(cleanSummary.length >= 5) { "Summary must be at least 5 characters" }
+            require(cleanFullStory.length >= 5) { "Story must be at least 5 characters" }
+
+            val safeType = input.contentType.takeIf { it != ContentType.ALL } ?: ContentType.ITEM
+            val safeCategory = input.topicCategory.takeIf { it != TopicCategory.ALL } ?: TopicCategory.COMMUNITY
+            val safeTemplate = CoverTemplateOption.entries
+                .firstOrNull { it.key == input.templateKey }
+                ?.key ?: CoverTemplateOption.HERO_GLOBAL.key
+
+            val cleanTags = input.hashtags
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .map { if (it.startsWith("#")) it else "#$it" }
+                .map { it.take(40) }
+                .distinct()
+                .take(10)
+
+            val cleanMediaPath = input.mediaPath?.trim()?.takeIf { it.isNotEmpty() && it.length <= 512 }
+            val cleanMediaMime = if (cleanMediaPath != null) {
+                input.mediaMimeType?.trim()?.takeIf { it.isNotEmpty() && it.length <= 100 }
+            } else {
+                null
+            }
+
+            val docRef = db.collection("users")
+                .document(uid)
+                .collection("submissions")
+                .document(submissionId)
+            docPath = docRef.path
+
+            val updates = mapOf<String, Any?>(
+                "authorName" to cleanAuthor,
+                "location" to cleanLocation,
+                "title" to cleanTitle,
+                "summary" to cleanSummary,
+                "fullStory" to cleanFullStory,
+                "culturalInsight" to cleanInsight.takeIf { it.isNotEmpty() },
+                "contentType" to safeType.name,
+                "topicCategory" to safeCategory.name,
+                "templateKey" to safeTemplate,
+                "hashtags" to cleanTags,
+                "durationSeconds" to input.durationSeconds.toLong().coerceIn(0L, 3600L),
+                "readMinutes" to input.readMinutes.toLong().coerceIn(1L, 60L),
+                "mediaPath" to cleanMediaPath,
+                "mediaMimeType" to cleanMediaMime,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+
+            docRef.update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }

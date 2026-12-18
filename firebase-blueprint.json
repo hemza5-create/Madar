@@ -68,6 +68,14 @@
           "type": "integer",
           "description": "Estimated read time in minutes."
         },
+        "mediaPath": {
+          "type": "string",
+          "description": "Optional app-managed file path for user-attached image or video."
+        },
+        "mediaMimeType": {
+          "type": "string",
+          "description": "Optional MIME type for user-attached media file."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -145,6 +153,55 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Editable account profile and avatar metadata owned by the signed-in user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short biography text."
+        },
+        "location": {
+          "type": "string",
+          "description": "User city or region."
+        },
+        "avatarPath": {
+          "type": "string",
+          "description": "Optional app-managed path of the profile avatar file."
+        },
+        "avatarMimeType": {
+          "type": "string",
+          "description": "Optional MIME type of the profile avatar file."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on profile creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on profile edit."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "bio",
+        "location",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -155,6 +212,10 @@
     "/users/{userId}/sync_status/{statusId}": {
       "schema": { "$ref": "#/entities/SyncStatus" },
       "description": "Background refresh worker status documents owned by the signed-in user."
+    },
+    "/users/{userId}/profile/{profileId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile document owned by the signed-in user."
     }
   }
 }

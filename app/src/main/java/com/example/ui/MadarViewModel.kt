@@ -7,13 +7,22 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.data.AccountDeletionStep
+import com.example.data.AccountIdentityChallenge
+import com.example.data.AccountManagementUiState
+import com.example.data.AccountProfile
+import com.example.data.AccountProfileUpdateInput
+import com.example.data.AccountRepository
+import com.example.data.AccountVerificationInput
 import com.example.data.ContentCatalog
 import com.example.data.PersistedUserState
 import com.example.data.PreferencesRepository
 import com.example.data.SubmissionInput
 import com.example.data.SubmissionRepository
 import com.example.data.SyncStatusRecord
+import com.example.data.UserMediaStorageManager
 import com.example.data.UserSubmission
 import com.example.data.toMediaContentItem
 import com.example.media.MediaEnhancementSettings
@@ -141,10 +150,17 @@ data class MadarUiState(
     val selectedNewsSortOrder: NewsSortOrder = NewsSortOrder.SMART_RANKED,
     val newsPlatformIntegrations: List<NewsPlatformIntegrationStatus> = NewsPlatformCredentialsConfig.integrationStatuses(),
     val recentNewsDispatches: List<NewsPublishRecord> = emptyList(),
-    val snackbarMessage: String? = null
+    val snackbarMessage: String? = null,
+    val accountProfile: AccountProfile? = null,
+    val userSubmissions: List<UserSubmission> = emptyList(),
+    val editingSubmission: UserSubmission? = null,
+    val accountManagement: AccountManagementUiState = AccountManagementUiState(),
+    val availableIdentityChallenges: List<AccountIdentityChallenge> = emptyList()
 ) {
     val language: GlobalLanguage get() = persisted.language
     val isArabic: Boolean get() = language == GlobalLanguage.ARABIC
+    val effectiveAuthorName: String
+        get() = accountProfile?.displayName?.takeIf { it.isNotBlank() } ?: defaultAuthorName
 
     val filteredItems: List<MediaContentItem>
         get() = allItems.filter { item ->
@@ -175,7 +191,8 @@ class MadarViewModel(
     private val currentUserId: String,
     private val defaultAuthorName: String,
     private val prefsRepo: PreferencesRepository,
-    private val submissionRepo: SubmissionRepository?
+    private val submissionRepo: SubmissionRepository?,
+    private val accountRepo: AccountRepository? = null
 ) : ViewModel() {
 
     private val appContext = app.applicationContext
@@ -188,8 +205,10 @@ class MadarViewModel(
     private val _studioDraft = MutableStateFlow(StudioDraftState())
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     private val _isSubmitSheetOpen = MutableStateFlow(false)
+    private val _editingSubmission = MutableStateFlow<UserSubmission?>(null)
     private val _isSubmittingContent = MutableStateFlow(false)
     private val _submitErrorMessage = MutableStateFlow<String?>(null)
+    private val _accountManagement = MutableStateFlow(AccountManagementUiState())
     private val _isPullRefreshing = MutableStateFlow(false)
     private val _streamRefreshEpoch = MutableStateFlow(0L)
     private val _lastWorkerCompletion = MutableStateFlow<SyncCompletionEvent?>(null)
@@ -263,6 +282,22 @@ class MadarViewModel(
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val profileStream = _streamRefreshEpoch.flatMapLatest {
+        if (currentUserId.isNotBlank() && accountRepo != null) {
+            accountRepo.observeProfile(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    emit(null)
+                }
+        } else {
+            flowOf(null)
+        }
+    }
+
     private val workerRunningFlow = BackgroundSyncScheduler.observeIsSyncing(appContext)
 
     private data class FilterState(
@@ -275,10 +310,12 @@ class MadarViewModel(
 
     private data class ComposerState(
         val isOpen: Boolean,
+        val editingSubmission: UserSubmission?,
         val isSubmitting: Boolean,
         val error: String?,
         val draft: StudioDraftState,
-        val snackbar: String?
+        val snackbar: String?,
+        val accountManagement: AccountManagementUiState
     )
 
     private val filterFlow = combine(
@@ -291,14 +328,33 @@ class MadarViewModel(
         FilterState(type, category, query, shareTarget, history)
     }
 
-    private val composerFlow = combine(
+    private val composerBaseFlow = combine(
         _isSubmitSheetOpen,
         _isSubmittingContent,
         _submitErrorMessage,
         _studioDraft,
         _snackbarMessage
     ) { isOpen, isSubmitting, err, draft, snackbar ->
-        ComposerState(isOpen, isSubmitting, err, draft, snackbar)
+        ComposerState(
+            isOpen = isOpen,
+            editingSubmission = null,
+            isSubmitting = isSubmitting,
+            error = err,
+            draft = draft,
+            snackbar = snackbar,
+            accountManagement = AccountManagementUiState()
+        )
+    }
+
+    private val composerFlow = combine(
+        composerBaseFlow,
+        _editingSubmission,
+        _accountManagement
+    ) { base, editing, accountUi ->
+        base.copy(
+            editingSubmission = editing,
+            accountManagement = accountUi
+        )
     }
 
     private val workerSyncFlow = combine(
@@ -313,9 +369,10 @@ class MadarViewModel(
     private val cloudStateFlow = combine(
         submissionsStream,
         remoteSyncStream,
-        workerSyncFlow
-    ) { subs, syncRec, workerSync ->
-        CloudSyncBundle(subs, syncRec, workerSync)
+        workerSyncFlow,
+        profileStream
+    ) { subs, syncRec, workerSync, profile ->
+        CloudSyncBundle(subs, syncRec, workerSync, profile)
     }
 
     private data class WorkerSyncSnapshot(
@@ -328,7 +385,8 @@ class MadarViewModel(
     private data class CloudSyncBundle(
         val subs: StreamSnapshot<List<UserSubmission>>,
         val syncRec: StreamSnapshot<SyncStatusRecord?>,
-        val workerSync: WorkerSyncSnapshot
+        val workerSync: WorkerSyncSnapshot,
+        val profile: AccountProfile?
     )
 
     private data class NewsFeedBundle(
@@ -488,7 +546,12 @@ class MadarViewModel(
             selectedNewsSortOrder = newsBundle.selectedSortOrder,
             newsPlatformIntegrations = NewsPlatformCredentialsConfig.integrationStatuses(),
             recentNewsDispatches = newsBundle.recentDispatches,
-            snackbarMessage = composer.snackbar
+            snackbarMessage = composer.snackbar,
+            accountProfile = cloud.profile,
+            userSubmissions = activeSubmissions,
+            editingSubmission = composer.editingSubmission,
+            accountManagement = composer.accountManagement,
+            availableIdentityChallenges = accountRepo?.availableIdentityChallenges().orEmpty()
         )
     }.stateIn(
         scope = viewModelScope,
@@ -563,6 +626,14 @@ class MadarViewModel(
     }
 
     fun openSubmitSheet() {
+        _editingSubmission.value = null
+        _submitErrorMessage.value = null
+        _isSubmitSheetOpen.value = true
+    }
+
+    fun openEditSubmissionSheet(submissionId: String) {
+        val target = uiState.value.userSubmissions.firstOrNull { it.id == submissionId } ?: return
+        _editingSubmission.value = target
         _submitErrorMessage.value = null
         _isSubmitSheetOpen.value = true
     }
@@ -570,42 +641,104 @@ class MadarViewModel(
     fun dismissSubmitSheet() {
         if (!_isSubmittingContent.value) {
             _isSubmitSheetOpen.value = false
+            _editingSubmission.value = null
             _submitErrorMessage.value = null
         }
     }
 
-    fun submitNewContent(input: SubmissionInput) {
+    fun submitNewContent(
+        input: SubmissionInput,
+        pickedMediaUri: Uri? = null,
+        removeExistingMedia: Boolean = false
+    ) {
         val repo = submissionRepo
         if (currentUserId.isBlank() || repo == null) {
             _submitErrorMessage.value = if (uiState.value.isArabic) {
-                "يرجى تسجيل الدخول بحساب Google أولاً لحفظ ومزامنة المحتوى الجديد."
+                "يرجى تسجيل الدخول بحسابك أولاً لحفظ ومزامنة المحتوى."
             } else {
-                "Please sign in with Google first to save and sync new content."
+                "Please sign in first to save and sync content."
             }
             return
         }
+        val editing = _editingSubmission.value
         viewModelScope.launch {
             _isSubmittingContent.value = true
             _submitErrorMessage.value = null
-            val result = repo.createSubmission(input)
+            val isArabic = uiState.value.isArabic
+
+            var finalMediaPath = editing?.mediaPath?.takeIf { it.isNotBlank() }
+            var finalMediaMime = editing?.mediaMimeType?.takeIf { it.isNotBlank() }
+            var newlySavedPath: String? = null
+
+            if (pickedMediaUri != null) {
+                val saveRes = UserMediaStorageManager.saveSubmissionMedia(
+                    context = appContext,
+                    userId = currentUserId,
+                    sourceUri = pickedMediaUri,
+                    previousFilePath = finalMediaPath
+                )
+                if (saveRes.isFailure) {
+                    _isSubmittingContent.value = false
+                    _submitErrorMessage.value = saveRes.exceptionOrNull()?.localizedMessage ?: if (isArabic) {
+                        "تعذر حفظ الملف الجديد أو مسح الملف القديم من التخزين"
+                    } else {
+                        "Failed to store new file or remove old file"
+                    }
+                    return@launch
+                }
+                val saved = saveRes.getOrThrow()
+                finalMediaPath = saved.filePath
+                finalMediaMime = saved.mimeType
+                newlySavedPath = saved.filePath
+            } else if (removeExistingMedia && finalMediaPath != null) {
+                // Safe deletion order: delete storage file permanently FIRST before updating DB record
+                val deleteOld = UserMediaStorageManager.deleteFilePermanently(appContext, finalMediaPath)
+                if (deleteOld.isFailure) {
+                    _isSubmittingContent.value = false
+                    _submitErrorMessage.value = deleteOld.exceptionOrNull()?.localizedMessage ?: if (isArabic) {
+                        "تعذر حذف الملف القديم من التخزين"
+                    } else {
+                        "Failed to permanently delete old media file"
+                    }
+                    return@launch
+                }
+                finalMediaPath = null
+                finalMediaMime = null
+            }
+
+            val enrichedInput = input.copy(
+                mediaPath = finalMediaPath,
+                mediaMimeType = finalMediaMime
+            )
+
+            val result = if (editing != null) {
+                repo.updateSubmission(currentUserId, editing.id, enrichedInput)
+            } else {
+                repo.createSubmission(enrichedInput).map { }
+            }
+
+            if (result.isFailure && newlySavedPath != null && editing == null) {
+                UserMediaStorageManager.deleteFilePermanently(appContext, newlySavedPath)
+            }
+
             _isSubmittingContent.value = false
             if (result.isSuccess) {
                 _workerFetchedSubmissions.value = null
                 _streamRefreshEpoch.update { it + 1 }
                 _isSubmitSheetOpen.value = false
+                _editingSubmission.value = null
                 BackgroundSyncScheduler.triggerImmediateRefresh(
                     appContext,
                     source = DataRefreshWorker.SOURCE_MANUAL
                 )
-                val isArabic = uiState.value.isArabic
-                _snackbarMessage.value = if (isArabic) {
-                    "تم إرسال المحتوى وحفظه ومزامنته في السحابة بنجاح"
+                _snackbarMessage.value = if (editing != null) {
+                    if (isArabic) "تم تحديث المحتوى ومزامنته بنجاح" else "Content updated and synced"
                 } else {
-                    "Content submitted, saved, and synced to cloud"
+                    if (isArabic) "تم إرسال المحتوى وحفظه ومزامنته في السحابة بنجاح" else "Content submitted, saved, and synced to cloud"
                 }
             } else {
                 val err = result.exceptionOrNull()?.localizedMessage
-                _submitErrorMessage.value = err ?: if (uiState.value.isArabic) {
+                _submitErrorMessage.value = err ?: if (isArabic) {
                     "تعذر حفظ المحتوى، يرجى التحقق من الحقول"
                 } else {
                     "Could not submit content. Please check all fields."
@@ -617,9 +750,26 @@ class MadarViewModel(
     fun deleteUserSubmission(submissionId: String, onDeleted: () -> Unit = {}) {
         val repo = submissionRepo ?: return
         if (currentUserId.isBlank()) return
+        val existing = uiState.value.userSubmissions.firstOrNull { it.id == submissionId }
         viewModelScope.launch {
-            val result = repo.deleteSubmission(currentUserId, submissionId)
             val isArabic = uiState.value.isArabic
+            // Strict safe deletion order: Storage files FIRST, then DB record
+            if (!existing?.mediaPath.isNullOrBlank()) {
+                val fileDelete = UserMediaStorageManager.deleteFilePermanently(
+                    appContext,
+                    existing?.mediaPath
+                )
+                if (fileDelete.isFailure) {
+                    _snackbarMessage.value = fileDelete.exceptionOrNull()?.localizedMessage ?: if (isArabic) {
+                        "تعذر حذف ملف المحتوى من التخزين، لم يتم حذف السجل"
+                    } else {
+                        "Failed to delete media file from storage; record preserved"
+                    }
+                    return@launch
+                }
+            }
+
+            val result = repo.deleteSubmission(currentUserId, submissionId)
             if (result.isSuccess) {
                 _workerFetchedSubmissions.value = null
                 _streamRefreshEpoch.update { it + 1 }
@@ -627,10 +777,138 @@ class MadarViewModel(
                     appContext,
                     source = DataRefreshWorker.SOURCE_MANUAL
                 )
-                _snackbarMessage.value = if (isArabic) "تم حذف المحتوى المُرسل" else "Submission deleted"
+                _snackbarMessage.value = if (isArabic) "تم حذف المحتوى وملفاته نهائياً" else "Content & files permanently deleted"
                 onDeleted()
             } else {
                 _snackbarMessage.value = if (isArabic) "تعذر حذف المحتوى" else "Failed to delete submission"
+            }
+        }
+    }
+
+    fun openAccountManagementSheet() {
+        _accountManagement.update {
+            it.copy(
+                isAccountSheetOpen = true,
+                profileErrorMessage = null,
+                deletionErrorMessage = null
+            )
+        }
+    }
+
+    fun dismissAccountManagementSheet() {
+        val state = _accountManagement.value
+        if (state.deletionStep == AccountDeletionStep.IDLE && !state.isUpdatingProfile) {
+            _accountManagement.update {
+                it.copy(
+                    isAccountSheetOpen = false,
+                    profileErrorMessage = null,
+                    deletionErrorMessage = null
+                )
+            }
+        }
+    }
+
+    fun updateAccountProfile(input: AccountProfileUpdateInput) {
+        val repo = accountRepo ?: return
+        if (currentUserId.isBlank()) return
+        viewModelScope.launch {
+            val isArabic = uiState.value.isArabic
+            _accountManagement.update { it.copy(isUpdatingProfile = true, profileErrorMessage = null) }
+            val result = repo.updateAccountProfile(
+                userId = currentUserId,
+                currentProfile = uiState.value.accountProfile,
+                input = input
+            )
+            if (result.isSuccess) {
+                _streamRefreshEpoch.update { it + 1 }
+                _accountManagement.update { it.copy(isUpdatingProfile = false, profileErrorMessage = null) }
+                _snackbarMessage.value = if (isArabic) {
+                    "تم تحديث بيانات الحساب والملفات بنجاح"
+                } else {
+                    "Account profile and media updated"
+                }
+            } else {
+                val msg = result.exceptionOrNull()?.localizedMessage ?: if (isArabic) {
+                    "تعذر تحديث بيانات الحساب"
+                } else {
+                    "Failed to update account profile"
+                }
+                _accountManagement.update { it.copy(isUpdatingProfile = false, profileErrorMessage = msg) }
+            }
+        }
+    }
+
+    fun sendDeletionVerificationEmail() {
+        val repo = accountRepo ?: return
+        viewModelScope.launch {
+            _accountManagement.update {
+                it.copy(isSendingDeletionEmailCode = true, deletionErrorMessage = null)
+            }
+            val result = repo.sendVerificationEmailForDeletion(uiState.value.language)
+            if (result.isSuccess) {
+                val email = result.getOrThrow()
+                _accountManagement.update {
+                    it.copy(
+                        isSendingDeletionEmailCode = false,
+                        deletionEmailSentTo = email,
+                        deletionErrorMessage = null
+                    )
+                }
+            } else {
+                _accountManagement.update {
+                    it.copy(
+                        isSendingDeletionEmailCode = false,
+                        deletionErrorMessage = result.exceptionOrNull()?.localizedMessage
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearDeletionError() {
+        _accountManagement.update { it.copy(deletionErrorMessage = null) }
+    }
+
+    fun executePermanentAccountDeletion(
+        verification: AccountVerificationInput,
+        hostContext: Context,
+        credentialManager: CredentialManager?,
+        onAccountDeleted: () -> Unit
+    ) {
+        val repo = accountRepo ?: return
+        if (currentUserId.isBlank()) return
+        if (_accountManagement.value.deletionStep != AccountDeletionStep.IDLE) return
+
+        viewModelScope.launch {
+            _accountManagement.update {
+                it.copy(
+                    deletionStep = AccountDeletionStep.REAUTHENTICATING,
+                    deletionErrorMessage = null
+                )
+            }
+            val result = repo.deleteAccountPermanently(
+                userId = currentUserId,
+                verification = verification,
+                hostContext = hostContext,
+                credentialManager = credentialManager,
+                language = uiState.value.language,
+                trackedSubmissions = uiState.value.userSubmissions,
+                currentProfile = uiState.value.accountProfile,
+                onStepChanged = { step ->
+                    _accountManagement.update { it.copy(deletionStep = step) }
+                }
+            )
+            if (result.isSuccess) {
+                _accountManagement.value = AccountManagementUiState()
+                onAccountDeleted()
+            } else {
+                _accountManagement.update {
+                    it.copy(
+                        deletionStep = AccountDeletionStep.IDLE,
+                        deletionErrorMessage = result.exceptionOrNull()?.localizedMessage
+                            ?: if (uiState.value.isArabic) "تعذر حذف الحساب. يرجى المحاولة مجدداً." else "Account deletion failed. Please try again."
+                    )
+                }
             }
         }
     }

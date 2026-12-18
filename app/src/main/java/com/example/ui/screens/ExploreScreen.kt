@@ -82,6 +82,7 @@ import com.example.ui.components.ContentTypeBadge
 import com.example.ui.components.GlobalNewsRssSection
 import com.example.ui.components.GlobalTrendsComparisonCard
 import com.example.ui.components.LikeActionPill
+import com.example.ui.components.MadarMediaImage
 import com.example.ui.components.PlatformQuickButtonsRow
 import com.example.ui.components.SmartRecommendationsSection
 import com.example.ui.components.SyncAndSubmitBanner
@@ -648,8 +649,9 @@ private fun MediaFeedCard(
                     .fillMaxWidth()
                     .height(190.dp)
             ) {
-                Image(
-                    painter = painterResource(id = item.imageRes),
+                MadarMediaImage(
+                    localMediaPath = item.localMediaPath,
+                    fallbackRes = item.imageRes,
                     contentDescription = item.title.get(language),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

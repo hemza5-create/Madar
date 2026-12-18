@@ -253,4 +253,13 @@ object SocialAutomationScheduler {
             .publishJobDao()
             .clearFinished()
     }
+
+    suspend fun cancelAllAndClearQueue(context: Context) = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val workManager = WorkManager.getInstance(appContext)
+        SocialPlatform.entries.forEach { platform ->
+            workManager.cancelAllWorkByTag("social_publish_${platform.id}")
+        }
+        PublishQueueDatabase.getInstance(appContext).publishJobDao().deleteAll()
+    }
 }
