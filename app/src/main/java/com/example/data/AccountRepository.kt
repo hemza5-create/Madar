@@ -9,6 +9,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
+import com.example.auth.AppWipeSessionCleaner
 import com.example.auth.FirebaseAuthCoordinator
 import com.example.auth.SessionTokenManager
 import com.example.auth.findHostActivity
@@ -80,10 +81,27 @@ data class AccountProfileUpdateInput(
     val removeAvatar: Boolean = false
 )
 
+data class AccountUserMetadataSnapshot(
+    val uid: String = "",
+    val email: String = "",
+    val isEmailVerified: Boolean = false,
+    val authDisplayName: String = "",
+    val photoUrl: String? = null,
+    val providerIds: List<String> = emptyList(),
+    val createdAtEpochMs: Long? = null,
+    val lastSignInAtEpochMs: Long? = null
+)
+
 data class AccountManagementUiState(
     val isAccountSheetOpen: Boolean = false,
     val isUpdatingProfile: Boolean = false,
     val profileErrorMessage: String? = null,
+    val isProfileEditUnlocked: Boolean = false,
+    val isSendingProfileEditEmailCode: Boolean = false,
+    val isVerifyingProfileEditCode: Boolean = false,
+    val profileEditEmailSentTo: String? = null,
+    val profileEditVerificationError: String? = null,
+    val isWipingAllLocalSessions: Boolean = false,
     val deletionStep: AccountDeletionStep = AccountDeletionStep.IDLE,
     val isSendingDeletionEmailCode: Boolean = false,
     val deletionEmailSentTo: String? = null,
@@ -172,6 +190,23 @@ class AccountRepository(
             ?: throw IllegalStateException("Signed-in account session is required.")
         check(user.uid == expectedUserId) { "Signed-in account mismatch." }
         return user
+    }
+
+    fun currentAccountSnapshot(user: FirebaseUser? = auth.currentUser): AccountUserMetadataSnapshot {
+        if (user == null) return AccountUserMetadataSnapshot()
+        val providers = user.providerData
+            .mapNotNull { it.providerId.takeIf { id -> id.isNotBlank() && id != "firebase" } }
+            .distinct()
+        return AccountUserMetadataSnapshot(
+            uid = user.uid,
+            email = user.email.orEmpty(),
+            isEmailVerified = user.isEmailVerified,
+            authDisplayName = user.displayName.orEmpty(),
+            photoUrl = user.photoUrl?.toString(),
+            providerIds = providers,
+            createdAtEpochMs = user.metadata?.creationTimestamp?.takeIf { it > 0L },
+            lastSignInAtEpochMs = user.metadata?.lastSignInTimestamp?.takeIf { it > 0L }
+        )
     }
 
     fun availableIdentityChallenges(user: FirebaseUser? = auth.currentUser): List<AccountIdentityChallenge> {
@@ -328,7 +363,8 @@ class AccountRepository(
                     Log.w(TAG, "Auth display name sync warning: ${err.message}")
                 }
                 runCatching {
-                    sessionTokenManager.persistFirebaseUser(user)
+                    val sentinel = AppWipeSessionCleaner.getOrCreateInstallSentinel(appContext)
+                    sessionTokenManager.persistFirebaseUser(user, sentinel)
                 }
             }
 
@@ -349,6 +385,55 @@ class AccountRepository(
             handleFirestoreError(t, OperationType.WRITE, path)
             Result.failure(t)
         }
+    }
+
+    suspend fun sendVerificationEmailForProfileEdit(language: GlobalLanguage): Result<String> =
+        sendVerificationEmailForDeletion(language)
+
+    suspend fun verifyEmailCodeForProfileEdit(
+        expectedUserId: String,
+        codeOrLink: String,
+        language: GlobalLanguage
+    ): Result<Unit> {
+        return try {
+            val user = requireSignedInUser(expectedUserId)
+            val email = user.email?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return Result.failure(
+                    IllegalArgumentException(
+                        localizedMessage(
+                            language,
+                            "لا يوجد بريد إلكتروني مسجل لتأكيد الرمز.",
+                            "No registered email is associated with this account."
+                        )
+                    )
+                )
+            val resolvedLink = resolveEmailActionLink(codeOrLink, auth)
+                ?: return Result.failure(
+                    IllegalArgumentException(
+                        localizedMessage(
+                            language,
+                            "يرجى إدخال رمز أو رابط التحقق المرسل إلى بريدك المسجّل.",
+                            "Please enter the verification code or link sent to your email."
+                        )
+                    )
+                )
+            val cred = EmailAuthProvider.getCredentialWithLink(email, resolvedLink)
+            user.reauthenticate(cred).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Result.failure(IllegalStateException(mapIdentityErrorMessage(t, language), t))
+        }
+    }
+
+    suspend fun wipeAllSessionsFromDevice(credentialManager: CredentialManager?): Result<Unit> {
+        return AppWipeSessionCleaner.wipeAllLocalSessionsAndAppDataNow(
+            context = appContext,
+            auth = auth,
+            credentialManager = credentialManager,
+            sessionTokenManager = sessionTokenManager
+        )
     }
 
     suspend fun sendVerificationEmailForDeletion(language: GlobalLanguage): Result<String> {

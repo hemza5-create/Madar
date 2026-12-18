@@ -3,17 +3,26 @@ package com.example
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.example.auth.AppWipeSessionCleaner
+import com.example.auth.InMemorySessionTokenStore
+import com.example.auth.SessionTokenManager
 import com.example.data.AccountDeletionStep
+import com.example.data.AccountRepository
 import com.example.data.AccountVerificationInput
 import com.example.data.SafeAccountDeletionExecutor
 import com.example.data.UserMediaStorageManager
+import com.example.model.GlobalLanguage
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import org.junit.Before
 import java.io.File
 import java.io.IOException
 
@@ -22,6 +31,20 @@ class AccountManagementTest {
 
     private val context: Context
         get() = ApplicationProvider.getApplicationContext()
+
+    @Before
+    fun ensureFirebaseInitialized() {
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(
+                context,
+                FirebaseOptions.Builder()
+                    .setApplicationId("1:123456789012:android:abcdef123456")
+                    .setApiKey("AIzaSyTestDummyApiKeyForRobolectric0000")
+                    .setProjectId("test-project")
+                    .build()
+            )
+        }
+    }
 
     @Test
     fun `replacing or deleting user file permanently removes old file from storage`() = runTest {
@@ -184,5 +207,85 @@ class AccountManagementTest {
 
         assertTrue(outcome.isFailure)
         assertEquals(listOf("verify_failed"), executionLog)
+    }
+
+    @Test
+    fun `app wipe cleaner purges restored prior sessions when install sentinel is missing or mismatched`() = runTest {
+        AppWipeSessionCleaner.resetProcessFlagsForTest()
+        val sentinelDir = File(context.cacheDir, "sentinel_test_wipe").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val tokenManager = SessionTokenManager(InMemorySessionTokenStore())
+        tokenManager.saveSession(
+            uid = "restored_uid_1",
+            email = "old@madar.app",
+            displayName = "Old Account",
+            authToken = "stale_token_abc",
+            installSentinelId = "old-install-uuid"
+        )
+        val staleUserDir = File(context.filesDir, "users/restored_uid_1").apply { mkdirs() }
+        val staleFile = File(staleUserDir, "old_avatar.jpg").apply { writeText("old-bytes") }
+        assertTrue(staleFile.exists())
+
+        val wiped = AppWipeSessionCleaner.ensureCleanSessionOnStartup(
+            context = context,
+            auth = null,
+            credentialManager = null,
+            sessionTokenManager = tokenManager,
+            sentinelDir = sentinelDir
+        )
+
+        assertTrue("Missing sentinel must trigger automatic session & account wipe", wiped)
+        assertTrue("Silent auto sign-in must be suppressed after wipe", AppWipeSessionCleaner.shouldSuppressSilentSignIn())
+        assertNull("Previously saved session must be cleared completely", tokenManager.readSession())
+        assertFalse("Old user files must be erased on wipe", staleFile.exists())
+        assertTrue("New install sentinel must be created", File(sentinelDir, "madar_install_sentinel.v1").exists())
+
+        sentinelDir.deleteRecursively()
+        AppWipeSessionCleaner.resetProcessFlagsForTest()
+    }
+
+    @Test
+    fun `app wipe cleaner preserves active session when install sentinel matches`() = runTest {
+        AppWipeSessionCleaner.resetProcessFlagsForTest()
+        val sentinelDir = File(context.cacheDir, "sentinel_test_keep").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val activeSentinel = AppWipeSessionCleaner.getOrCreateInstallSentinel(context, sentinelDir)
+        val tokenManager = SessionTokenManager(InMemorySessionTokenStore())
+        tokenManager.saveSession(
+            uid = "active_uid_1",
+            email = "active@madar.app",
+            displayName = "Active User",
+            authToken = "fresh_token_xyz",
+            installSentinelId = activeSentinel
+        )
+
+        val wiped = AppWipeSessionCleaner.ensureCleanSessionOnStartup(
+            context = context,
+            auth = null,
+            credentialManager = null,
+            sessionTokenManager = tokenManager,
+            sentinelDir = sentinelDir
+        )
+
+        assertFalse("Matching sentinel must preserve active session on normal restart", wiped)
+        assertEquals("active_uid_1", tokenManager.readSession()?.uid)
+
+        sentinelDir.deleteRecursively()
+        AppWipeSessionCleaner.resetProcessFlagsForTest()
+    }
+
+    @Test
+    fun `profile edit email verification helper validates link or verification code cleanly`() = runTest {
+        assertNull(AccountRepository.resolveEmailActionLink("", com.google.firebase.auth.FirebaseAuth.getInstance()))
+        assertNull(AccountRepository.resolveEmailActionLink("123", com.google.firebase.auth.FirebaseAuth.getInstance()))
+        val resolved = AccountRepository.resolveEmailActionLink(
+            "VALID_OOB_CODE_987654",
+            com.google.firebase.auth.FirebaseAuth.getInstance()
+        )
+        assertTrue(resolved?.contains("oobCode=VALID_OOB_CODE_987654") == true)
     }
 }

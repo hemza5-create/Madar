@@ -78,6 +78,7 @@ import com.example.data.SubmissionRepository
 import com.example.model.AppStrings
 import com.example.model.GlobalLanguage
 import com.example.model.VideoPlaybackQuality
+import com.example.auth.AppWipeSessionCleaner
 import com.example.auth.AuthActionMode
 import com.example.auth.AuthFlowUiState
 import com.example.auth.FirebaseAuthCoordinator
@@ -192,8 +193,11 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
     val savedSession by sessionTokenManager.sessionFlow.collectAsStateWithLifecycle(initialValue = null)
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
 
+    val suppressSilentOnLaunch = remember { AppWipeSessionCleaner.shouldSuppressSilentSignIn() }
     var rootScreen by rememberSaveable {
-        mutableStateOf(if (auth.currentUser != null) RootScreen.HOME else RootScreen.AUTH)
+        mutableStateOf(
+            if (!suppressSilentOnLaunch && auth.currentUser != null) RootScreen.HOME else RootScreen.AUTH
+        )
     }
     var skippedToHome by rememberSaveable { mutableStateOf(false) }
     var justSignedOut by rememberSaveable { mutableStateOf(false) }
@@ -205,13 +209,31 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
     val layoutDirection = if (persisted.language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     val rootScope = rememberCoroutineScope()
 
+    LaunchedEffect(Unit) {
+        val wiped = AppWipeSessionCleaner.ensureCleanSessionOnStartup(
+            context = context.applicationContext,
+            auth = auth,
+            credentialManager = credentialManager,
+            sessionTokenManager = sessionTokenManager
+        )
+        if (wiped) {
+            justSignedOut = false
+            justDeletedAccount = false
+            skippedToHome = false
+            lastAuthSuccess = null
+            rootScreen = RootScreen.AUTH
+        }
+    }
+
     LaunchedEffect(currentUser?.uid) {
         val activeUser = currentUser
         if (activeUser != null) {
             skippedToHome = false
             justSignedOut = false
             justDeletedAccount = false
-            runCatching { sessionTokenManager.persistFirebaseUser(activeUser) }
+            AppWipeSessionCleaner.clearSilentSignInSuppression()
+            val sentinelId = AppWipeSessionCleaner.getOrCreateInstallSentinel(context.applicationContext)
+            runCatching { sessionTokenManager.persistFirebaseUser(activeUser, sentinelId) }
             rootScreen = RootScreen.HOME
         } else if (rootScreen == RootScreen.HOME && !skippedToHome) {
             rootScreen = RootScreen.AUTH
@@ -241,6 +263,14 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
         rootScreen = RootScreen.AUTH
     }
 
+    val onLocalSessionsWipedComplete: () -> Unit = {
+        justDeletedAccount = false
+        justSignedOut = true
+        lastAuthSuccess = null
+        skippedToHome = false
+        rootScreen = RootScreen.AUTH
+    }
+
     CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
         MadarTheme(darkTheme = isDark) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -260,6 +290,7 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                                 isDark = isDark,
                                 justSignedOut = justSignedOut,
                                 justDeletedAccount = justDeletedAccount,
+                                skipSilentSignIn = AppWipeSessionCleaner.shouldSuppressSilentSignIn(),
                                 onConsumeSignedOutNotice = {
                                     justSignedOut = false
                                     justDeletedAccount = false
@@ -359,6 +390,7 @@ fun MadarRootApp(auth: FirebaseAuth = Firebase.auth) {
                                     onConsumeAuthSuccess = { lastAuthSuccess = null },
                                     onSignOut = performFullSignOut,
                                     onAccountDeleted = onAccountDeletedComplete,
+                                    onLocalSessionsWiped = onLocalSessionsWipedComplete,
                                     onRequestAuthScreen = {
                                         skippedToHome = false
                                         justSignedOut = false
@@ -386,6 +418,7 @@ fun MadarApp(
     onConsumeAuthSuccess: () -> Unit = {},
     onSignOut: () -> Unit = {},
     onAccountDeleted: () -> Unit = {},
+    onLocalSessionsWiped: () -> Unit = {},
     onRequestAuthScreen: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -571,6 +604,8 @@ fun MadarApp(
                             onLanguageSelected = { viewModel.setLanguage(it) },
                             onToggleTheme = { viewModel.toggleDarkTheme(isDark) },
                             isSignedIn = isSignedIn,
+                            userAvatarPath = uiState.accountProfile?.avatarPath,
+                            onUserProfileClick = viewModel::openAccountManagementSheet,
                             onSignOutClick = {
                                 if (isSignedIn) {
                                     onSignOut()
@@ -763,16 +798,24 @@ fun MadarApp(
         )
     }
 
-    if (uiState.accountManagement.isAccountSheetOpen && isSignedIn) {
+    if (uiState.accountManagement.isAccountSheetOpen) {
         AccountManagementBottomSheet(
             language = uiState.language,
+            isSignedIn = isSignedIn,
             userEmail = userEmail,
             defaultDisplayName = uiState.effectiveAuthorName,
+            hasSavedSessionToken = hasSavedSessionToken,
+            savedCount = uiState.savedItems.size,
+            totalSharesCount = uiState.persisted.platformShares.values.sum(),
             accountProfile = uiState.accountProfile,
+            accountSnapshot = uiState.accountSnapshot,
             userSubmissions = uiState.userSubmissions,
             accountState = uiState.accountManagement,
             availableIdentityChallenges = uiState.availableIdentityChallenges,
             onDismiss = viewModel::dismissAccountManagementSheet,
+            onRequestSignIn = onRequestAuthScreen,
+            onRequestProfileEditEmailCode = viewModel::requestProfileEditEmailCode,
+            onVerifyProfileEditEmailCode = viewModel::verifyProfileEditEmailCode,
             onSaveProfile = viewModel::updateAccountProfile,
             onEditSubmission = { submission ->
                 viewModel.dismissAccountManagementSheet()
@@ -780,6 +823,12 @@ fun MadarApp(
             },
             onDeleteSubmission = { submission ->
                 viewModel.deleteUserSubmission(submission.id)
+            },
+            onWipeAllLocalSessions = {
+                viewModel.wipeAllLocalSessions(
+                    credentialManager = credentialManager,
+                    onWipeComplete = onLocalSessionsWiped
+                )
             },
             onSendVerificationEmail = viewModel::sendDeletionVerificationEmail,
             onClearDeletionError = viewModel::clearDeletionError,

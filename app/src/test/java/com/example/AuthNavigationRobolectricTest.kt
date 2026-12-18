@@ -110,4 +110,24 @@ class AuthNavigationRobolectricTest {
             }
         }
     }
+
+    @Test
+    fun userProfileButton_opensUserAccountSheetWithoutCrashing() {
+        composeRule.mainClock.autoAdvance = false
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.mainClock.advanceTimeBy(500)
+            composeRule.onNodeWithTag("skip_to_home_button").performScrollTo().performClick()
+            composeRule.mainClock.advanceTimeBy(1_500)
+
+            composeRule.onNodeWithTag("user_profile_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("user_profile_button").performClick()
+            composeRule.mainClock.advanceTimeBy(1_500)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            composeRule.mainClock.advanceTimeByFrame()
+
+            composeRule.onNodeWithTag("guest_user_profile_card").assertExists()
+            composeRule.onNodeWithTag("user_sheet_sign_in_button").assertExists()
+            composeRule.onNodeWithTag("wipe_local_sessions_button").assertExists()
+        }
+    }
 }

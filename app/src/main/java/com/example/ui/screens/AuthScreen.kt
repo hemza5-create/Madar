@@ -156,6 +156,7 @@ fun AuthScreen(
     isDark: Boolean,
     justSignedOut: Boolean = false,
     justDeletedAccount: Boolean = false,
+    skipSilentSignIn: Boolean = false,
     onConsumeSignedOutNotice: () -> Unit = {},
     onCycleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
@@ -174,16 +175,17 @@ fun AuthScreen(
     val strings = AppStrings.of(language)
     val isRtl = language.isRtl
 
+    val shouldSkipAuto = justSignedOut || skipSilentSignIn
     var authState by remember {
         mutableStateOf<AuthFlowUiState>(
-            if (justSignedOut) AuthFlowUiState.Idle else AuthFlowUiState.CheckingSilentSession
+            if (shouldSkipAuto) AuthFlowUiState.Idle else AuthFlowUiState.CheckingSilentSession
         )
     }
     var silentCheckJob by remember { mutableStateOf<Job?>(null) }
     var activeAuthJob by remember { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(justSignedOut) {
-        if (justSignedOut) {
+    LaunchedEffect(justSignedOut, skipSilentSignIn) {
+        if (justSignedOut || skipSilentSignIn) {
             silentCheckJob?.cancel()
             silentCheckJob = null
             authState = AuthFlowUiState.Idle

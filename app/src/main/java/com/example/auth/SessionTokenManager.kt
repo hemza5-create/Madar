@@ -30,7 +30,8 @@ data class LocalAuthSession(
     val email: String,
     val displayName: String,
     val authToken: String,
-    val authenticatedAtEpochMs: Long
+    val authenticatedAtEpochMs: Long,
+    val installSentinelId: String = ""
 ) {
     val isActive: Boolean
         get() = uid.isNotBlank() && authToken.isNotBlank()
@@ -130,6 +131,7 @@ class DataStoreSessionTokenStore(private val context: Context) : SessionTokenSto
         val DISPLAY_NAME = stringPreferencesKey("session_display_name")
         val TOKEN_ENC = stringPreferencesKey("session_auth_token_enc")
         val AUTH_EPOCH_MS = longPreferencesKey("session_authenticated_at_ms")
+        val INSTALL_SENTINEL_ID = stringPreferencesKey("session_install_sentinel_id")
     }
 
     override val sessionFlow: Flow<LocalAuthSession?> = appContext.madarSessionDataStore.data.map { prefs ->
@@ -144,7 +146,8 @@ class DataStoreSessionTokenStore(private val context: Context) : SessionTokenSto
                 email = prefs[Keys.EMAIL].orEmpty(),
                 displayName = prefs[Keys.DISPLAY_NAME].orEmpty(),
                 authToken = decryptedToken,
-                authenticatedAtEpochMs = prefs[Keys.AUTH_EPOCH_MS] ?: 0L
+                authenticatedAtEpochMs = prefs[Keys.AUTH_EPOCH_MS] ?: 0L,
+                installSentinelId = prefs[Keys.INSTALL_SENTINEL_ID].orEmpty()
             )
         }
     }
@@ -159,6 +162,7 @@ class DataStoreSessionTokenStore(private val context: Context) : SessionTokenSto
             prefs[Keys.DISPLAY_NAME] = session.displayName
             prefs[Keys.TOKEN_ENC] = encryptedToken
             prefs[Keys.AUTH_EPOCH_MS] = session.authenticatedAtEpochMs
+            prefs[Keys.INSTALL_SENTINEL_ID] = session.installSentinelId
         }
     }
 
@@ -169,6 +173,7 @@ class DataStoreSessionTokenStore(private val context: Context) : SessionTokenSto
             prefs.remove(Keys.DISPLAY_NAME)
             prefs.remove(Keys.TOKEN_ENC)
             prefs.remove(Keys.AUTH_EPOCH_MS)
+            prefs.remove(Keys.INSTALL_SENTINEL_ID)
         }
     }
 }
@@ -187,7 +192,8 @@ class SessionTokenManager(
         email: String,
         displayName: String,
         authToken: String,
-        authenticatedAtEpochMs: Long = System.currentTimeMillis()
+        authenticatedAtEpochMs: Long = System.currentTimeMillis(),
+        installSentinelId: String = ""
     ) {
         if (uid.isBlank() || authToken.isBlank()) return
         store.writeSession(
@@ -196,24 +202,32 @@ class SessionTokenManager(
                 email = email,
                 displayName = displayName,
                 authToken = authToken,
-                authenticatedAtEpochMs = authenticatedAtEpochMs
+                authenticatedAtEpochMs = authenticatedAtEpochMs,
+                installSentinelId = installSentinelId
             )
         )
     }
 
-    suspend fun persistFirebaseUser(user: FirebaseUser): LocalAuthSession? {
+    suspend fun persistFirebaseUser(
+        user: FirebaseUser,
+        installSentinelId: String = ""
+    ): LocalAuthSession? {
         val uid = user.uid
         if (uid.isBlank()) return null
         val token = runCatching { user.getIdToken(false).await()?.token }.getOrNull()
             ?.takeIf { it.isNotBlank() }
             ?: store.readSession()?.takeIf { it.uid == uid }?.authToken
             ?: "firebase_session:$uid"
+        val resolvedSentinel = installSentinelId.ifBlank {
+            store.readSession()?.installSentinelId.orEmpty()
+        }
         val session = LocalAuthSession(
             uid = uid,
             email = user.email.orEmpty(),
             displayName = user.displayName.orEmpty(),
             authToken = token,
-            authenticatedAtEpochMs = System.currentTimeMillis()
+            authenticatedAtEpochMs = System.currentTimeMillis(),
+            installSentinelId = resolvedSentinel
         )
         store.writeSession(session)
         return session

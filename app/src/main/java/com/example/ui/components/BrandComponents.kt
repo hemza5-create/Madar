@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -171,11 +172,17 @@ fun MadarTopHeader(
     onLanguageSelected: (GlobalLanguage) -> Unit,
     onToggleTheme: () -> Unit,
     isSignedIn: Boolean = true,
+    userAvatarPath: String? = null,
+    onUserProfileClick: (() -> Unit)? = null,
     onSignOutClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showLanguageSheet by remember { mutableStateOf(false) }
     val strings = AppStrings.of(language)
+    val context = LocalContext.current
+    val avatarFile = remember(userAvatarPath) {
+        userAvatarPath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+    }
 
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -185,119 +192,176 @@ fun MadarTopHeader(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("top_header_brand_icon")
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_madar_cosmos),
-                        contentDescription = title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(40.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    MadarWordmarkLogo(
-                        contentDescription = title,
-                        cornerRadius = 9.dp,
-                        modifier = Modifier
-                            .widthIn(max = 108.dp)
-                            .fillMaxWidth()
-                            .testTag("top_header_wordmark")
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(20.dp))
-                    .clickable { showLanguageSheet = true }
-                    .testTag("language_selector_button")
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Language,
-                        contentDescription = strings.languageDialogTitle,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = language.nativeLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("top_header_brand_icon")
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_madar_cosmos),
+                            contentDescription = title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(40.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        MadarWordmarkLogo(
+                            contentDescription = title,
+                            cornerRadius = 9.dp,
+                            modifier = Modifier
+                                .widthIn(max = 108.dp)
+                                .fillMaxWidth()
+                                .testTag("top_header_wordmark")
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onToggleTheme,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("theme_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                            contentDescription = if (isDark) "Switch to light mode" else "Switch to dark mode",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    if (onSignOutClick != null) {
+                        IconButton(
+                            onClick = onSignOutClick,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag(if (isSignedIn) "sign_out_button" else "header_sign_in_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isSignedIn) Icons.AutoMirrored.Filled.Logout else Icons.Filled.Login,
+                                contentDescription = if (isSignedIn) {
+                                    if (language.isRtl) "تسجيل الخروج" else "Sign out"
+                                } else {
+                                    if (language.isRtl) "تسجيل الدخول" else "Sign in"
+                                },
+                                tint = if (isSignedIn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
-
-            IconButton(
-                onClick = onToggleTheme,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("theme_toggle_button")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = if (isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                    contentDescription = if (isDark) "Switch to light mode" else "Switch to dark mode",
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
+                if (onUserProfileClick != null) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onUserProfileClick)
+                            .testTag("user_profile_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            if (avatarFile != null) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context).data(avatarFile).build(),
+                                    contentDescription = if (language.isRtl) "ملف مستخدم" else "User profile",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.AccountCircle,
+                                    contentDescription = if (language.isRtl) "ملف مستخدم" else "User profile",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (language.isRtl) "مستخدم" else "User",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
 
-            if (onSignOutClick != null) {
-                IconButton(
-                    onClick = onSignOutClick,
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .testTag(if (isSignedIn) "sign_out_button" else "header_sign_in_button")
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { showLanguageSheet = true }
+                        .testTag("language_selector_button")
                 ) {
-                    Icon(
-                        imageVector = if (isSignedIn) Icons.AutoMirrored.Filled.Logout else Icons.Filled.Login,
-                        contentDescription = if (isSignedIn) {
-                            if (language.isRtl) "تسجيل الخروج" else "Sign out"
-                        } else {
-                            if (language.isRtl) "تسجيل الدخول" else "Sign in"
-                        },
-                        tint = if (isSignedIn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Language,
+                            contentDescription = strings.languageDialogTitle,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = language.nativeLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
-        }
         }
     }
 

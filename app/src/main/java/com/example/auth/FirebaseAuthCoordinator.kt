@@ -173,10 +173,18 @@ object FirebaseAuthCoordinator {
             SessionTokenManager(context.applicationContext)
         }.getOrNull()
     ): AuthFlowUiState {
+        if (AppWipeSessionCleaner.shouldSuppressSilentSignIn()) {
+            return AuthFlowUiState.Idle
+        }
+
+        val sentinelId = runCatching {
+            AppWipeSessionCleaner.getOrCreateInstallSentinel(context.applicationContext)
+        }.getOrDefault("")
+
         val existingUser = runCatching { auth.currentUser }.getOrNull()
         if (existingUser != null) {
             withContext(NonCancellable) {
-                runCatching { sessionTokenManager?.persistFirebaseUser(existingUser) }
+                runCatching { sessionTokenManager?.persistFirebaseUser(existingUser, sentinelId) }
             }
             return AuthFlowUiState.Success(
                 uid = existingUser.uid,
@@ -215,7 +223,8 @@ object FirebaseAuthCoordinator {
                     credential = GoogleAuthProvider.getCredential(idToken, null),
                     mode = AuthActionMode.SIGN_IN,
                     auth = auth,
-                    sessionTokenManager = sessionTokenManager
+                    sessionTokenManager = sessionTokenManager,
+                    installSentinelId = sentinelId
                 )
             } else {
                 AuthFlowUiState.Idle
@@ -290,11 +299,15 @@ object FirebaseAuthCoordinator {
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val idToken = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                val sentinelId = runCatching {
+                    AppWipeSessionCleaner.getOrCreateInstallSentinel(context.applicationContext)
+                }.getOrDefault("")
                 completeFirebaseSignIn(
                     credential = GoogleAuthProvider.getCredential(idToken, null),
                     mode = mode,
                     auth = auth,
-                    sessionTokenManager = sessionTokenManager
+                    sessionTokenManager = sessionTokenManager,
+                    installSentinelId = sentinelId
                 )
             } else {
                 AuthFlowUiState.Error(
@@ -322,13 +335,15 @@ object FirebaseAuthCoordinator {
         credential: AuthCredential,
         mode: AuthActionMode,
         auth: FirebaseAuth = Firebase.auth,
-        sessionTokenManager: SessionTokenManager? = null
+        sessionTokenManager: SessionTokenManager? = null,
+        installSentinelId: String = ""
     ): AuthFlowUiState.Success {
         val result: AuthResult = auth.signInWithCredential(credential).await()
         val user = result.user ?: auth.currentUser
+        AppWipeSessionCleaner.clearSilentSignInSuppression()
         if (user != null) {
             withContext(NonCancellable) {
-                runCatching { sessionTokenManager?.persistFirebaseUser(user) }
+                runCatching { sessionTokenManager?.persistFirebaseUser(user, installSentinelId) }
                     .onFailure { err -> Log.w(TAG, "Local token persistence warning: ${err.message}") }
             }
         }

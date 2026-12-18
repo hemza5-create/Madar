@@ -201,7 +201,7 @@ fun ImpactScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (isArabic) "إدارة الحساب وتعديل المحتوى" else "Manage Account & Content",
+                                text = if (isArabic) "مستخدم • معلومات وإدارة الحساب" else "User • Profile & Account",
                                 fontWeight = FontWeight.Bold
                             )
                         }

@@ -15,6 +15,7 @@ import com.example.data.AccountManagementUiState
 import com.example.data.AccountProfile
 import com.example.data.AccountProfileUpdateInput
 import com.example.data.AccountRepository
+import com.example.data.AccountUserMetadataSnapshot
 import com.example.data.AccountVerificationInput
 import com.example.data.ContentCatalog
 import com.example.data.PersistedUserState
@@ -152,6 +153,7 @@ data class MadarUiState(
     val recentNewsDispatches: List<NewsPublishRecord> = emptyList(),
     val snackbarMessage: String? = null,
     val accountProfile: AccountProfile? = null,
+    val accountSnapshot: AccountUserMetadataSnapshot = AccountUserMetadataSnapshot(),
     val userSubmissions: List<UserSubmission> = emptyList(),
     val editingSubmission: UserSubmission? = null,
     val accountManagement: AccountManagementUiState = AccountManagementUiState(),
@@ -548,6 +550,7 @@ class MadarViewModel(
             recentNewsDispatches = newsBundle.recentDispatches,
             snackbarMessage = composer.snackbar,
             accountProfile = cloud.profile,
+            accountSnapshot = accountRepo?.currentAccountSnapshot() ?: AccountUserMetadataSnapshot(),
             userSubmissions = activeSubmissions,
             editingSubmission = composer.editingSubmission,
             accountManagement = composer.accountManagement,
@@ -790,6 +793,7 @@ class MadarViewModel(
             it.copy(
                 isAccountSheetOpen = true,
                 profileErrorMessage = null,
+                profileEditVerificationError = null,
                 deletionErrorMessage = null
             )
         }
@@ -797,13 +801,127 @@ class MadarViewModel(
 
     fun dismissAccountManagementSheet() {
         val state = _accountManagement.value
-        if (state.deletionStep == AccountDeletionStep.IDLE && !state.isUpdatingProfile) {
+        if (state.deletionStep == AccountDeletionStep.IDLE &&
+            !state.isUpdatingProfile &&
+            !state.isWipingAllLocalSessions
+        ) {
             _accountManagement.update {
                 it.copy(
                     isAccountSheetOpen = false,
                     profileErrorMessage = null,
+                    isProfileEditUnlocked = false,
+                    profileEditEmailSentTo = null,
+                    profileEditVerificationError = null,
                     deletionErrorMessage = null
                 )
+            }
+        }
+    }
+
+    fun requestProfileEditEmailCode() {
+        val repo = accountRepo ?: return
+        viewModelScope.launch {
+            _accountManagement.update {
+                it.copy(
+                    isSendingProfileEditEmailCode = true,
+                    profileEditVerificationError = null
+                )
+            }
+            val result = repo.sendVerificationEmailForProfileEdit(uiState.value.language)
+            if (result.isSuccess) {
+                val email = result.getOrThrow()
+                val isArabic = uiState.value.isArabic
+                _accountManagement.update {
+                    it.copy(
+                        isSendingProfileEditEmailCode = false,
+                        profileEditEmailSentTo = email,
+                        profileEditVerificationError = null
+                    )
+                }
+                _snackbarMessage.value = if (isArabic) {
+                    "تم إرسال رمز/رابط التحقق إلى بريدك المسجّل: $email"
+                } else {
+                    "Verification code sent to registered email: $email"
+                }
+            } else {
+                _accountManagement.update {
+                    it.copy(
+                        isSendingProfileEditEmailCode = false,
+                        profileEditVerificationError = result.exceptionOrNull()?.localizedMessage
+                    )
+                }
+            }
+        }
+    }
+
+    fun verifyProfileEditEmailCode(codeOrLink: String) {
+        val repo = accountRepo ?: return
+        if (currentUserId.isBlank()) return
+        viewModelScope.launch {
+            val isArabic = uiState.value.isArabic
+            _accountManagement.update {
+                it.copy(
+                    isVerifyingProfileEditCode = true,
+                    profileEditVerificationError = null
+                )
+            }
+            val result = repo.verifyEmailCodeForProfileEdit(
+                expectedUserId = currentUserId,
+                codeOrLink = codeOrLink,
+                language = uiState.value.language
+            )
+            if (result.isSuccess) {
+                _accountManagement.update {
+                    it.copy(
+                        isVerifyingProfileEditCode = false,
+                        isProfileEditUnlocked = true,
+                        profileEditVerificationError = null
+                    )
+                }
+                _snackbarMessage.value = if (isArabic) {
+                    "تم تأكيد البريد الإلكتروني، يمكنك الآن تعديل معلومات حسابك"
+                } else {
+                    "Email verified. Account editing is now unlocked"
+                }
+            } else {
+                _accountManagement.update {
+                    it.copy(
+                        isVerifyingProfileEditCode = false,
+                        profileEditVerificationError = result.exceptionOrNull()?.localizedMessage
+                            ?: if (isArabic) "رمز التحقق غير صحيح" else "Invalid verification code"
+                    )
+                }
+            }
+        }
+    }
+
+    fun wipeAllLocalSessions(
+        credentialManager: CredentialManager?,
+        onWipeComplete: () -> Unit
+    ) {
+        if (_accountManagement.value.isWipingAllLocalSessions) return
+        viewModelScope.launch {
+            val isArabic = uiState.value.isArabic
+            _accountManagement.update { it.copy(isWipingAllLocalSessions = true) }
+            val result = if (accountRepo != null) {
+                accountRepo.wipeAllSessionsFromDevice(credentialManager)
+            } else {
+                com.example.auth.AppWipeSessionCleaner.wipeAllLocalSessionsAndAppDataNow(
+                    context = appContext,
+                    credentialManager = credentialManager
+                )
+            }
+            if (result.isSuccess) {
+                _accountManagement.value = AccountManagementUiState()
+                onWipeComplete()
+            } else {
+                _accountManagement.update {
+                    it.copy(
+                        isWipingAllLocalSessions = false,
+                        profileErrorMessage = result.exceptionOrNull()?.localizedMessage
+                            ?: if (isArabic) "تعذر مسح الجلسات المحلية" else "Failed to clear local sessions"
+                    )
+                }
             }
         }
     }
@@ -811,8 +929,20 @@ class MadarViewModel(
     fun updateAccountProfile(input: AccountProfileUpdateInput) {
         val repo = accountRepo ?: return
         if (currentUserId.isBlank()) return
+        val isArabic = uiState.value.isArabic
+        if (!_accountManagement.value.isProfileEditUnlocked) {
+            _accountManagement.update {
+                it.copy(
+                    profileErrorMessage = if (isArabic) {
+                        "يجب طلب رمز التحقق وتأكيده عبر بريدك الإلكتروني المسجّل قبل تعديل بيانات الحساب."
+                    } else {
+                        "Please request and verify an email code before modifying account info."
+                    }
+                )
+            }
+            return
+        }
         viewModelScope.launch {
-            val isArabic = uiState.value.isArabic
             _accountManagement.update { it.copy(isUpdatingProfile = true, profileErrorMessage = null) }
             val result = repo.updateAccountProfile(
                 userId = currentUserId,
